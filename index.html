@@ -792,6 +792,7 @@ function renderNomina(){
         ${p.estado==='Activo'
           ? `<button class="btn btn-danger btn-sm" onclick="bajaPersonal('${p.id}')">Baja</button>`
           : `<button class="btn btn-ghost btn-sm" onclick="reactivarPersonal('${p.id}')">Reactivar</button>`}
+        <button class="btn btn-ghost btn-sm" title="Eliminar registro cargado por error (duplicado)" onclick="eliminarPersonal('${p.id}')">🗑</button>
       </td>
     </tr>`;
   }).join('');
@@ -855,6 +856,21 @@ window.bajaPersonal = async function(id){
   await writeSheet('PERSONAL', H_PERSONAL, personal);
   await saveHistorial('Baja', p.nombre, motivo||'Sin motivo especificado');
   renderAll(); showToast('Baja registrada');
+};
+window.eliminarPersonal = async function(id){
+  const p = personal.find(x=>x.id===id); if (!p) return;
+  const dup = personal.filter(x=>x.id!==id && namesMatch(x.nombre, p.nombre)).length;
+  let msg = `¿Eliminar a "${p.nombre}" de la nómina?\n\nUsalo solo para registros cargados por error (ej. duplicados). Si la persona dejó de trabajar, usá "Baja" para conservar el historial.`;
+  if (!dup){
+    const nEval = allEval.filter(e=>namesMatch(e.personal, p.nombre)).length;
+    const nCap = allDetalle.filter(d=>namesMatch(d.personal||d.nombre||'', p.nombre)).length;
+    if (nEval || nCap) msg += `\n\nOjo: tiene ${nEval} evaluación(es) y ${nCap} registro(s) de capacitación que quedarían sin persona asociada.`;
+  }
+  if (!confirm(msg)) return;
+  personal = personal.filter(x=>x.id!==id);
+  await writeSheet('PERSONAL', H_PERSONAL, personal);
+  await saveHistorial('Eliminación', p.nombre, dup ? 'Registro duplicado eliminado' : 'Registro eliminado de la nómina');
+  renderAll(); showToast('Registro eliminado');
 };
 window.reactivarPersonal = async function(id){
   const p = personal.find(x=>x.id===id); if (!p) return;
