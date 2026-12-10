@@ -128,7 +128,7 @@
       <div class="nav-item" data-tab="desempeno">&#11088; Desempeño</div>
       <div class="nav-item" data-tab="ficha">&#128193; Ficha de empleado</div>
     </div>
-    <div class="sidebar-foot"><span id="connStatus"><span class="status-dot status-wait"></span>Conectando…</span><div style="margin-top:6px;">P-RH-01 · SGC ISO 9001 + BPM</div></div>
+    <div class="sidebar-foot"><span id="connStatus"><span class="status-dot status-wait"></span>Conectando…</span><div style="margin-top:6px;">P-RH-01 Rev. 01 · Anexo I P-RH-01-A1 Rev. 01 (30/10/2026) · SGC ISO 9001 + BPM</div></div>
   </div>
 
   <div class="main">
@@ -216,10 +216,11 @@
           </div>
           <button class="btn btn-primary" id="btnNuevoPerfil">+ Nuevo perfil de puesto</button>
         </div>
-        <div class="hint" style="margin-bottom:10px;">Anexo I del P-RH-01. Los ocupantes se calculan solos a partir de la Nómina. Los perfiles marcados <span class="badge badge-amarillo">A completar</span> todavía no tienen misión o funciones cargadas.</div>
+        <div class="hint" style="margin-bottom:10px;border-left:3px solid var(--prim-osc);"><b>P-RH-01 Rev. 01, etapa 1:</b> cada vez que se crea o modifica un puesto, o se asigna un rol del SGC, se actualiza el perfil y se verifica contra los requisitos legales aplicables (p. ej. carnet de manipulador de alimentos). El tablero pide confirmar esa verificación al guardar y la deja en el Historial.</div>
+        <div class="hint" style="margin-bottom:10px;">Anexo I del P-RH-01 (P-RH-01-A1 Rev. 01). Los ocupantes se calculan solos a partir de la Nómina. Los perfiles marcados <span class="badge badge-amarillo">A completar</span> todavía no tienen misión o funciones cargadas.</div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Puesto</th><th>Sector</th><th>Reporta a</th><th>Ocupantes</th><th>Carnet</th><th>Estado</th><th></th></tr></thead>
+            <thead><tr><th>Puesto</th><th>Sector</th><th>Reporta a</th><th>Rol en el SGC</th><th>Ocupantes</th><th>Carnet</th><th>Estado</th><th></th></tr></thead>
             <tbody id="perfilesTableBody"></tbody>
           </table>
         </div>
@@ -379,6 +380,7 @@
         <div class="form-group"><label>Carnet de manipulación</label><select id="pfCarnet"><option>Obligatorio</option><option>Preferente</option><option>No requerido</option><option>A definir</option></select></div>
         <div class="form-group"><label>Ocupantes actuales</label><input type="text" id="pfOcupantes" readonly></div>
       </div>
+      <div class="form-row full"><div class="form-group"><label>Rol en el SGC</label><input type="text" id="pfRolSgc" placeholder="Ej.: Responsable del SGC · Encargado de sector · Responsable de Compras · Manipulador de alimentos"></div></div>
       <div class="form-row full"><div class="form-group"><label>Misión del puesto</label><textarea id="pfMision" rows="2"></textarea></div></div>
       <div class="form-row full"><div class="form-group"><label>Funciones principales</label><textarea id="pfFunciones" rows="5"></textarea></div></div>
       <div class="form-row">
@@ -387,6 +389,7 @@
       </div>
       <div class="form-row full"><div class="form-group"><label>Indicadores de desempeño</label><textarea id="pfIndicadores" rows="3"></textarea></div></div>
       <div class="form-row full"><div class="form-group"><label>Competencias necesarias (experiencia, habilidades, requisitos de ingreso)</label><textarea id="pfCompetencias" rows="4"></textarea></div></div>
+      <div class="form-row full"><div class="form-group" style="background:#FFF8E1;border:1px solid #F0D58C;border-radius:6px;padding:8px 10px;"><label style="display:flex;gap:8px;align-items:flex-start;text-transform:none;font-weight:600;"><input type="checkbox" id="pfVerifLegal" style="width:auto;margin-top:2px;"> Verifiqué el perfil contra los requisitos legales aplicables (carnet de manipulador de alimentos, edad mínima, habilitaciones) — P-RH-01 Rev. 01, etapa 1</label></div></div>
     </div>
     <div class="modal-foot"><button class="btn btn-ghost" data-close="perfilOverlay">Cancelar</button><button class="btn btn-primary" id="pfGuardar">Guardar</button></div>
   </div>
@@ -513,7 +516,7 @@ const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbyNmDOFyevFYr0pyc
 // La columna vto_carnet de la planilla se conserva y ahora guarda la fecha del carnet (emisión o la impresa en carnets anteriores).
 
 const H_PERSONAL = ["id","nombre","puesto","ocupacion_original","estado","fecha_ingreso","fecha_baja","motivo_baja","plazo_induccion_dias","estado_induccion","fecha_eval_induccion","resultado_induccion","vto_carnet","obs_carnet"];
-const H_PERFILES = ["id","puesto","sector","reporta_a","mision","funciones","equipos","documentos","indicadores","competencias","carnet_req","estado"];
+const H_PERFILES = ["id","puesto","sector","reporta_a","mision","funciones","equipos","documentos","indicadores","competencias","carnet_req","estado","rol_sgc"];
 const H_HIST = ["id","fecha","tipo","entidad","detalle"];
 const H_CAP = ["id","anio","actividad","objetivo","sector","responsable","estado","mes_programado","motivo_reprogramacion"];
 const H_DET = ["id","cap_id","anio","personal","asistencia","fecha","ef_responsable","ef_metodo","ef_fecha","ef_resultado","ef_obs"];
@@ -687,7 +690,7 @@ document.getElementById('btnImportar').addEventListener('click', importarSeed);
 const TITLES = {
   resumen:["Resumen","Estado general de RRHH — La Mezquita Restaurante & Bar"],
   nomina:["Nómina","Alta, baja, inducción y carnet de cada colaborador"],
-  perfiles:["Perfiles de puesto","Anexo I del P-RH-01 — misión, funciones, indicadores y competencias"],
+  perfiles:["Perfiles de puesto","P-RH-01-A1 Rev. 01 (30/10/2026) — Anexo I del P-RH-01: puestos, roles del SGC y carnet de manipulación"],
   carnets:["Carnets de manipulación de alimentos","Registro de carnets — requisito BPM (sin vencimiento, Decreto 697/2026)"],
   capacitaciones:["Capacitaciones","Plan y registro — eficacia individual por asistente"],
   desempeno:["Desempeño","Evaluación semestral por competencias (encargado de sector)"],
@@ -919,6 +922,7 @@ function renderPerfiles(){
       <td><b>${esc(p.puesto)}</b> ${perfilIncompleto(p)?'<span class="badge badge-amarillo">A completar</span>':''}</td>
       <td>${esc(p.sector||'—')}</td>
       <td>${esc(p.reporta_a||'—')}</td>
+      <td>${p.rol_sgc?esc(p.rol_sgc):'<span class="muted">A definir</span>'}</td>
       <td title="${esc(oc.map(o=>o.nombre).join(', '))}">${oc.length ? `<b>${oc.length}</b> <span class="muted">${esc(oc.slice(0,2).map(o=>o.nombre).join(', '))}${oc.length>2?'…':''}</span>` : '<span class="muted">Vacante</span>'}</td>
       <td><span class="badge ${carCls}">${esc(p.carnet_req||'A definir')}</span></td>
       <td>${p.estado==='Activo' ? '<span class="badge badge-verde">Activo</span>' : '<span class="badge badge-gris">Baja</span>'}</td>
@@ -932,13 +936,14 @@ function renderPerfiles(){
   }).join('');
 }
 document.getElementById('filterEstadoPerfil').addEventListener('change', renderPerfiles);
-const PF_FIELDS = {pfPuesto:'puesto',pfSector:'sector',pfReporta:'reporta_a',pfMision:'mision',pfFunciones:'funciones',pfEquipos:'equipos',pfDocumentos:'documentos',pfIndicadores:'indicadores',pfCompetencias:'competencias',pfCarnet:'carnet_req'};
+const PF_FIELDS = {pfPuesto:'puesto',pfSector:'sector',pfReporta:'reporta_a',pfMision:'mision',pfFunciones:'funciones',pfEquipos:'equipos',pfDocumentos:'documentos',pfIndicadores:'indicadores',pfCompetencias:'competencias',pfCarnet:'carnet_req',pfRolSgc:'rol_sgc'};
 document.getElementById('btnNuevoPerfil').addEventListener('click', ()=>{
   document.getElementById('perfilModalTitle').textContent='Nuevo perfil de puesto';
   document.getElementById('pfId').value='';
   Object.keys(PF_FIELDS).forEach(id=>document.getElementById(id).value='');
   document.getElementById('pfCarnet').value='Obligatorio';
   document.getElementById('pfOcupantes').value='';
+  document.getElementById('pfVerifLegal').checked=false;
   document.getElementById('perfilOverlay').classList.add('open');
 });
 window.editPerfil = function(id){
@@ -948,6 +953,7 @@ window.editPerfil = function(id){
   Object.entries(PF_FIELDS).forEach(([el,f])=>document.getElementById(el).value=p[f]||'');
   if (!p.carnet_req) document.getElementById('pfCarnet').value='A definir';
   document.getElementById('pfOcupantes').value = ocupantesDe(p.puesto).map(o=>o.nombre).join(', ') || 'Vacante';
+  document.getElementById('pfVerifLegal').checked=false;
   document.getElementById('perfilOverlay').classList.add('open');
 };
 document.getElementById('pfGuardar').addEventListener('click', async ()=>{
@@ -955,17 +961,20 @@ document.getElementById('pfGuardar').addEventListener('click', async ()=>{
   const data = {}; Object.entries(PF_FIELDS).forEach(([el,f])=>data[f]=document.getElementById(el).value);
   data.puesto = data.puesto.trim();
   if (!data.puesto){ alert('Completá el puesto.'); return; }
+  if (!document.getElementById('pfVerifLegal').checked){ showToast('Antes de guardar, verificá el perfil contra los requisitos legales y marcá la casilla (P-RH-01, etapa 1).'); return; }
+  const vl = ' — verificado contra requisitos legales (carnet: '+(data.carnet_req||'A definir')+')';
   if (id){
     const p = perfiles.find(x=>x.id===id);
     if (p.puesto !== data.puesto){
       personal.forEach(x=>{ if (x.puesto===p.puesto) x.puesto=data.puesto; });
       await writeSheet('PERSONAL', H_PERSONAL, personal);
     }
+    const rolPrev = p.rol_sgc||'';
     Object.assign(p, data);
-    await saveHistorial('Edición perfil', data.puesto, 'Perfil de puesto actualizado');
+    await saveHistorial('Edición perfil', data.puesto, 'Perfil de puesto actualizado'+((rolPrev)!==(data.rol_sgc||'')?' · rol del SGC: '+(data.rol_sgc||'—'):'')+vl);
   } else {
     perfiles.push({id:'pf'+Date.now(), ...data, estado:'Activo'});
-    await saveHistorial('Alta perfil', data.puesto, 'Nuevo perfil de puesto creado');
+    await saveHistorial('Alta perfil', data.puesto, 'Nuevo perfil de puesto creado'+vl);
   }
   await writeSheet('PERFILES', H_PERFILES, perfiles);
   document.getElementById('perfilOverlay').classList.remove('open');
