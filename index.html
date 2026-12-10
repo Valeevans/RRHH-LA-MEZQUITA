@@ -1583,14 +1583,18 @@ const EMPRESA = 'LA MEZQUITA', RAZON = 'La Mezquita Restaurante & Bar';
 const FORM_PERFIL = {codigo:'P-RH-01-A1', rev:'01', fecha:'2026-10-30', titulo:'PERFIL DE PUESTO'};
 function fmtF(v){ const s = isoFecha(v); if (!s) return ''; const [a,m,d] = s.split('-'); return `${d}/${m}/${a}`; }
 function lineas(t){ return String(t||'').split(/\n|•/).map(s=>s.trim().replace(/^[-–·]\s*/,'')).filter(Boolean); }
+// Áreas: cajas de agrupación del organigrama que no son puestos (no tienen perfil). Área → de quién depende.
+const AREAS_ORG = {'Administración':'Propietario / Gerente General'};
+function padreDe(nombre){ const s = perfiles.find(z=>z.puesto===nombre); return s ? s.depende_de : (AREAS_ORG[nombre]||''); }
+function areasActivas(){ return Object.entries(AREAS_ORG).map(([a,dep])=>({id:'area_'+_slug(a), puesto:a, sector:'Área', depende_de:dep, estado:'Activo', _area:true})); }
+function opcionesDepende(excluir){ return [...areasActivas().map(a=>a.puesto+' (área)|'+a.puesto), ...perfiles.filter(o=>o.estado==='Activo' && o.puesto!==excluir).map(o=>o.puesto+'|'+o.puesto)]; }
 function esDescendiente(candidato, puesto){
   let a = candidato, g = 0;
-  while (a && g++<50){ if (a===puesto) return true; const s = perfiles.find(z=>z.puesto===a); a = s ? s.depende_de : ''; }
+  while (a && g++<50){ if (a===puesto) return true; a = padreDe(a); }
   return false;
 }
 function fillDependeSelect(p){
-  const act = perfiles.filter(o=>o.estado==='Activo' && (!p || o.id!==p.id));
-  document.getElementById('pfDepende').innerHTML = '<option value="">— Nivel máximo —</option>' + act.map(o=>`<option value="${esc(o.puesto)}">${esc(o.puesto)}</option>`).join('');
+  document.getElementById('pfDepende').innerHTML = '<option value="">— Nivel máximo —</option>' + opcionesDepende(p?p.puesto:null).map(s=>{ const [t,v]=s.split('|'); return `<option value="${esc(v)}">${esc(t)}</option>`; }).join('');
 }
 let ORG_MODO = 'funcional';
 window.setOrgModo = m=>{
@@ -1603,7 +1607,7 @@ window.setOrgModo = m=>{
 function renderOrgTable(){
   const act = perfiles.filter(p=>p.estado==='Activo');
   document.getElementById('orgTbody').innerHTML = act.map(p=>{
-    const opts = '<option value="">— Nivel máximo —</option>' + act.filter(o=>o.id!==p.id).map(o=>`<option value="${esc(o.puesto)}" ${o.puesto===p.depende_de?'selected':''}>${esc(o.puesto)}</option>`).join('');
+    const opts = '<option value="">— Nivel máximo —</option>' + opcionesDepende(p.puesto).map(s=>{ const [t,v]=s.split('|'); return `<option value="${esc(v)}" ${v===p.depende_de?'selected':''}>${esc(t)}</option>`; }).join('');
     const occ = ocupantesDe(p.puesto);
     return `<tr><td><b>${esc(p.puesto)}</b></td>
       <td><select style="min-width:220px" onchange="cambiarDependencia('${p.id}', this.value)">${opts}</select></td>
@@ -1633,7 +1637,7 @@ function drawOrganigrama(){
   };
   const nominal = ORG_MODO==='nominal';
   const W = nominal ? 190 : 160, HGAP = 16, GAPV = 34, PAD = 22, MAXN = 12;
-  const nodos = perfiles.filter(p=>p.estado==='Activo');
+  const nodos = [...areasActivas(), ...perfiles.filter(p=>p.estado==='Activo')];
   const sp = activos().filter(e=>!perfilDe(e.puesto));
   document.getElementById('orgSinPuesto').innerHTML = sp.length ? `<div class="banner" style="margin-top:14px;margin-bottom:0"><p><b>⚠ Personal sin perfil de puesto (${sp.length})</b> — no aparece en el organigrama: ${sp.map(e=>esc(e.nombre)+' ('+esc(e.puesto||'sin puesto')+')').join(' · ')}</p></div>` : '';
   if (!nodos.length){
@@ -1646,7 +1650,8 @@ function drawOrganigrama(){
   nodos.forEach(n=>{
     const ls = partir(n.puesto, nominal?26:22);
     let nombres=[], todos=[];
-    if (nominal){ todos = ocupantesDe(n.puesto).map(o=>o.nombre).sort((a,b)=>a.localeCompare(b,'es')); nombres = !todos.length ? ['Vacante'] : todos.length>MAXN ? [...todos.slice(0,MAXN-1), `+ ${todos.length-(MAXN-1)} más`] : todos; }
+    if (nominal && n._area){ nombres = []; }
+    else if (nominal){ todos = ocupantesDe(n.puesto).map(o=>o.nombre).sort((a,b)=>a.localeCompare(b,'es')); nombres = !todos.length ? ['Vacante'] : todos.length>MAXN ? [...todos.slice(0,MAXN-1), `+ ${todos.length-(MAXN-1)} más`] : todos; }
     caja[n.id] = {ls, nombres, todos, h: nominal ? 24 + ls.length*12 + nombres.length*11.5 + 8 : 22 + ls.length*12 + 12};
   });
   const raices = nodos.filter(n=>!n.depende_de || !byName[n.depende_de]);
@@ -1681,23 +1686,23 @@ function drawOrganigrama(){
   nodos.forEach(p=>{
     const c = pos[p.id]; if (!c) return; const k = caja[p.id];
     const raiz = c.d===0, seg = c.d===1;
-    const fill = raiz ? '#1E3522' : seg ? '#3E6B45' : '#E2EFDA';
+    const fill = p._area ? '#F5F7F3' : raiz ? '#1E3522' : seg ? '#3E6B45' : '#E2EFDA';
     const stroke = raiz ? '#12200F' : seg ? '#2F5233' : '#3E6B45';
-    const color = raiz || seg ? '#ffffff' : '#1F2A1F';
-    const sub = raiz ? '#CFE3C9' : seg ? '#E2EFDA' : '#2F5233';
+    const color = p._area ? '#2F5233' : raiz || seg ? '#ffffff' : '#1F2A1F';
+    const sub = p._area ? '#4F5A4C' : raiz ? '#CFE3C9' : seg ? '#E2EFDA' : '#2F5233';
     const g = el('g',{});
-    g.appendChild(el('rect',{x:c.x, y:c.y, width:W, height:k.h, rx:'7', fill, stroke, 'stroke-width':raiz?'1.4':'1'}));
+    g.appendChild(el('rect',Object.assign({x:c.x, y:c.y, width:W, height:k.h, rx:'7', fill, stroke:p._area?'#3E6B45':stroke, 'stroke-width':raiz?'1.4':'1'}, p._area?{'stroke-dasharray':'5 3','stroke-width':'1.4'}:{})));
     const FF = 'Segoe UI,Arial,sans-serif', L = k.ls.length;
     k.ls.forEach((ln,i)=>{ const t = el('text',{x:c.x+W/2, y:c.y+16+i*12,'text-anchor':'middle','font-family':FF,'font-size':'11.5','font-weight':'700',fill:color}); t.textContent=ln; g.appendChild(t); });
     if (!nominal){
       const a = el('text',{x:c.x+W/2, y:c.y+16+L*12+2,'text-anchor':'middle','font-family':FF,'font-size':'9',fill:sub}); a.textContent=p.sector||''; g.appendChild(a);
     } else {
-      const s = el('text',{x:c.x+W/2, y:c.y+16+L*12,'text-anchor':'middle','font-family':FF,'font-size':'8.5',fill:sub}); s.textContent=(p.sector?p.sector+' · ':'')+k.todos.length+(k.todos.length===1?' persona':' personas'); g.appendChild(s);
+      const s = el('text',{x:c.x+W/2, y:c.y+16+L*12,'text-anchor':'middle','font-family':FF,'font-size':'8.5',fill:sub}); s.textContent=p._area ? 'Área (agrupa puestos)' : (p.sector?p.sector+' · ':'')+k.todos.length+(k.todos.length===1?' persona':' personas'); g.appendChild(s);
       const sy = c.y+23+L*12; g.appendChild(el('line',{x1:c.x+10,y1:sy,x2:c.x+W-10,y2:sy,stroke:raiz||seg?'rgba(255,255,255,.4)':'#A9C9A4','stroke-width':'.8'}));
-      k.nombres.forEach((nm,j)=>{ const vac = nm==='Vacante' && !k.todos.length; const t = el('text',{x:c.x+W/2, y:sy+12+j*11.5,'text-anchor':'middle','font-family':FF,'font-size':'9.5','font-style':vac?'italic':'normal',fill:vac?sub:color}); t.textContent = nm.length>30?nm.slice(0,29)+'…':nm; g.appendChild(t); });
+      if (!p._area) k.nombres.forEach((nm,j)=>{ const vac = nm==='Vacante' && !k.todos.length; const t = el('text',{x:c.x+W/2, y:sy+12+j*11.5,'text-anchor':'middle','font-family':FF,'font-size':'9.5','font-style':vac?'italic':'normal',fill:vac?sub:color}); t.textContent = nm.length>30?nm.slice(0,29)+'…':nm; g.appendChild(t); });
     }
     const tip = el('title',{}); tip.textContent = p.puesto+(p.sector?' · '+p.sector:'')+(nominal?(k.todos.length?'\n'+k.todos.join('\n'):'\nVacante'):'')+'\n(doble clic para abrir el perfil)'; g.appendChild(tip);
-    g.style.cursor='pointer'; g.addEventListener('dblclick', ()=>editPerfil(p.id));
+    if (!p._area){ g.style.cursor='pointer'; g.addEventListener('dblclick', ()=>editPerfil(p.id)); }
     svg.appendChild(g);
   });
   root.setAttribute('viewBox', `0 0 ${svgW} ${maxBottom+PAD}`);
@@ -1762,9 +1767,9 @@ function _pie(doc, rangos){
 }
 function _extractoOrg(doc, p, x, y, w){
   const cadena = []; let a = p.depende_de, g = 0;
-  while (a && g++<20){ cadena.unshift(a); const s = perfiles.find(z=>z.puesto===a); a = s ? s.depende_de : ''; }
+  while (a && g++<20){ cadena.unshift(a); a = padreDe(a); }
   const sups = cadena.length>3 ? cadena.slice(-3) : cadena;
-  const hijos = perfiles.filter(z=>z.depende_de===p.puesto && z.estado==='Activo').map(z=>z.puesto);
+  const hijos = [...areasActivas().filter(a=>a.depende_de===p.puesto).map(a=>a.puesto), ...perfiles.filter(z=>z.depende_de===p.puesto && z.estado==='Activo').map(z=>z.puesto)];
   const bw = Math.min(w-4, 56), bh = 9, gap = 5, cx = x+w/2; let yy = y;
   doc.setFont('helvetica','bold'); doc.setFontSize(7); doc.setTextColor(47,82,51); doc.text('UBICACIÓN EN EL ORGANIGRAMA', cx, yy, {align:'center'}); yy += 3.5;
   function caja(t, cxx, yb, an, est){
@@ -1815,10 +1820,10 @@ function _pdfPerfil(doc, p){
   doc.text(doc.splitTextToSize(_pdfTxt(p.puesto), CW-pw)[0], M+pw, y);
   doc.setDrawColor(210,210,210); doc.setLineWidth(.3); doc.line(M, y+2.5, W-M, y+2.5); y += 8;
   const colOrg = 64, colTxt = CW-colOrg-6, yFinOrg = _extractoOrg(doc, p, M+colTxt+6, y+1, colOrg);
-  const hijos = perfiles.filter(z=>z.depende_de===p.puesto && z.estado==='Activo').map(z=>z.puesto);
+  const hijos = [...areasActivas().filter(a=>a.depende_de===p.puesto).map(a=>a.puesto+' (área)'), ...perfiles.filter(z=>z.depende_de===p.puesto && z.estado==='Activo').map(z=>z.puesto)];
   doc.setFont('helvetica','bold'); doc.setFontSize(9.6); doc.setTextColor(...VER); doc.text('DATOS DEL PUESTO', M, y); y += 5.5;
   dato('Sector', p.sector, colTxt);
-  dato('Depende de', p.depende_de || 'Nivel máximo de la organización', colTxt);
+  dato('Depende de', p.depende_de ? p.depende_de+(AREAS_ORG[p.depende_de]?' (área, a cargo de '+AREAS_ORG[p.depende_de]+')':'') : 'Nivel máximo de la organización', colTxt);
   if (p.reporta_a && p.reporta_a!==p.depende_de) dato('Reporta a', p.reporta_a, colTxt);
   dato('Supervisa a', hijos.length ? hijos.join(', ') : 'No tiene personal a cargo', colTxt);
   dato('Rol en el SGC', p.rol_sgc || 'A definir', colTxt);
