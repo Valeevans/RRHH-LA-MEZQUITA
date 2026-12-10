@@ -348,6 +348,7 @@
         <div class="form-group"><label>Apellido y nombre</label><input type="text" id="pNombre"></div>
         <div class="form-group"><label>Puesto</label><select id="pPuesto"></select></div>
       </div>
+      <div class="form-row full"><div class="form-group"><label>Puesto adicional (si cubre otro puesto además del principal)</label><select id="pPuestoAdic"></select></div></div>
       <div class="form-row">
         <div class="form-group"><label>Fecha de ingreso</label><input type="date" id="pFechaIngreso"></div>
         <div class="form-group"><label>Plazo de evaluación de inducción</label>
@@ -545,7 +546,7 @@ const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbyNmDOFyevFYr0pyc
 // Carnet de manipulador: sin vencimiento desde el Decreto 697/2026 (B.O. 03/08/2026).
 // La columna vto_carnet de la planilla se conserva y ahora guarda la fecha del carnet (emisión o la impresa en carnets anteriores).
 
-const H_PERSONAL = ["id","nombre","puesto","ocupacion_original","estado","fecha_ingreso","fecha_baja","motivo_baja","plazo_induccion_dias","estado_induccion","fecha_eval_induccion","resultado_induccion","vto_carnet","obs_carnet"];
+const H_PERSONAL = ["id","nombre","puesto","ocupacion_original","estado","fecha_ingreso","fecha_baja","motivo_baja","plazo_induccion_dias","estado_induccion","fecha_eval_induccion","resultado_induccion","vto_carnet","obs_carnet","puesto_adicional"];
 const H_PERFILES = ["id","puesto","sector","reporta_a","mision","funciones","equipos","documentos","indicadores","competencias","carnet_req","estado","rol_sgc","depende_de"];
 const H_HIST = ["id","fecha","tipo","entidad","detalle"];
 const H_CAP = ["id","anio","actividad","objetivo","sector","responsable","estado","mes_programado","motivo_reprogramacion"];
@@ -778,7 +779,7 @@ function estadoCarnet(p){
   if (!isoFecha(p.vto_carnet)) return {key:'Sin dato', label:'Sin dato', cls:'badge-gris'};
   return {key:'Vigente', label:'Vigente', cls:'badge-verde'};
 }
-function reqCarnet(p){ const pf = perfilDe(p.puesto); return pf ? (pf.carnet_req||'A definir') : 'A definir'; }
+function reqCarnet(p){ const orden=['Obligatorio','Preferente','A definir','No requerido']; const rs = puestosDe(p).map(pu=>{ const pf = perfilDe(pu); return pf ? (pf.carnet_req||'A definir') : 'A definir'; }); return rs.sort((a,b)=>orden.indexOf(a)-orden.indexOf(b))[0] || 'A definir'; }
 
 function fillSectorSelect(id, allLabel){
   const sel = document.getElementById(id); const cur = sel.value;
@@ -815,7 +816,7 @@ function renderNomina(){
     }
     return `<tr>
       <td><b class="link-name" style="cursor:pointer;" onclick="verFicha('${p.id}')">${esc(p.nombre)}</b></td>
-      <td>${esc(p.puesto)}</td>
+      <td>${esc(p.puesto)}${p.puesto_adicional?`<div class="muted" style="font-size:11px;">+ ${esc(p.puesto_adicional)}</div>`:''}</td>
       <td>${esc(sectorDe(p))}</td>
       <td>${estadoBadge}</td>
       <td>${formatFecha(p.fecha_ingreso)||'—'}</td>
@@ -843,6 +844,7 @@ document.getElementById('btnAltaPersonal').addEventListener('click', ()=>{
   document.getElementById('personalModalTitle').textContent='Alta de empleado';
   ['pId','pNombre','pVtoCarnet','pObsCarnet'].forEach(id=>document.getElementById(id).value='');
   renderPuestoOptions(document.getElementById('pPuesto'));
+  renderPuestoOptions(document.getElementById('pPuestoAdic')); document.getElementById('pPuestoAdic').insertAdjacentHTML('afterbegin','<option value="">— Ninguno —</option>'); document.getElementById('pPuestoAdic').value='';
   document.getElementById('pFechaIngreso').value = hoyIso();
   document.getElementById('pPlazo').value='90';
   document.getElementById('personalOverlay').classList.add('open');
@@ -854,6 +856,7 @@ window.editPersonal = function(id){
   document.getElementById('pNombre').value=p.nombre;
   renderPuestoOptions(document.getElementById('pPuesto'), p.puesto);
   document.getElementById('pPuesto').value=p.puesto;
+  renderPuestoOptions(document.getElementById('pPuestoAdic'), p.puesto_adicional); document.getElementById('pPuestoAdic').insertAdjacentHTML('afterbegin','<option value="">— Ninguno —</option>'); document.getElementById('pPuestoAdic').value=p.puesto_adicional||'';
   document.getElementById('pFechaIngreso').value=isoFecha(p.fecha_ingreso);
   document.getElementById('pPlazo').value=String(p.plazo_induccion_dias||90);
   document.getElementById('pVtoCarnet').value=isoFecha(p.vto_carnet);
@@ -866,7 +869,7 @@ document.getElementById('pGuardar').addEventListener('click', async ()=>{
   if (!nombre){ alert('Completá el nombre.'); return; }
   const fechaIngreso = document.getElementById('pFechaIngreso').value;
   const plazo = document.getElementById('pPlazo').value;
-  const data = { nombre, puesto:document.getElementById('pPuesto').value, fecha_ingreso:fechaIngreso, plazo_induccion_dias:plazo,
+  const data = { nombre, puesto:document.getElementById('pPuesto').value, puesto_adicional:(document.getElementById('pPuestoAdic').value===document.getElementById('pPuesto').value?'':document.getElementById('pPuestoAdic').value), fecha_ingreso:fechaIngreso, plazo_induccion_dias:plazo,
     vto_carnet:document.getElementById('pVtoCarnet').value, obs_carnet:document.getElementById('pObsCarnet').value };
   if (id){
     const p = personal.find(x=>x.id===id);
@@ -939,7 +942,8 @@ document.getElementById('indGuardar').addEventListener('click', async ()=>{
 });
 
 /* ---------------- PERFILES ---------------- */
-function ocupantesDe(puesto){ return activos().filter(p=>p.puesto===puesto); }
+function puestosDe(p){ return [p.puesto, ...String(p.puesto_adicional||'').split(';').map(s=>s.trim())].filter(Boolean); }
+function ocupantesDe(puesto){ return activos().filter(p=>puestosDe(p).includes(puesto)); }
 function perfilIncompleto(p){ return !String(p.mision||'').trim() || !String(p.funciones||'').trim(); }
 function renderPerfiles(){
   const fEstado = document.getElementById('filterEstadoPerfil').value;
@@ -1002,7 +1006,7 @@ document.getElementById('pfGuardar').addEventListener('click', async ()=>{
   if (id){
     const p = perfiles.find(x=>x.id===id);
     if (p.puesto !== data.puesto){
-      personal.forEach(x=>{ if (x.puesto===p.puesto) x.puesto=data.puesto; });
+      personal.forEach(x=>{ if (x.puesto===p.puesto) x.puesto=data.puesto; if (x.puesto_adicional===p.puesto) x.puesto_adicional=data.puesto; });
       perfiles.forEach(z=>{ if (z.depende_de===p.puesto) z.depende_de=data.puesto; });
       await writeSheet('PERSONAL', H_PERSONAL, personal);
     }
@@ -1058,7 +1062,7 @@ function renderCarnets(){
     const c = estadoCarnet(p), req = reqCarnet(p);
     return `<tr>
       <td><b>${esc(p.nombre)}</b></td>
-      <td>${esc(p.puesto)}</td>
+      <td>${esc(p.puesto)}${p.puesto_adicional?`<div class="muted" style="font-size:11px;">+ ${esc(p.puesto_adicional)}</div>`:''}</td>
       <td>${esc(sectorDe(p))}</td>
       <td><span class="muted">${esc(req)}</span></td>
       <td>${formatFecha(p.vto_carnet)||'—'}</td>
@@ -1444,7 +1448,7 @@ function renderFicha(){
   const hist = historial.filter(h=>namesMatch(h.entidad, p.nombre)).slice(-8).reverse();
   cont.innerHTML = `
     <div class="cards" style="margin-bottom:18px;">
-      <div class="card"><div class="card-label">Puesto</div><div class="card-value" style="font-size:15px;">${esc(p.puesto)}</div><div class="card-sub">${esc(sectorDe(p))}</div></div>
+      <div class="card"><div class="card-label">Puesto</div><div class="card-value" style="font-size:15px;">${esc(p.puesto)}${p.puesto_adicional?`<div style="font-size:12px;font-weight:600;">+ ${esc(p.puesto_adicional)}</div>`:''}</div><div class="card-sub">${esc(sectorDe(p))}</div></div>
       <div class="card"><div class="card-label">Estado</div><div class="card-value" style="font-size:15px;">${esc(p.estado)}</div>${p.estado==='Baja'?`<div class="card-sub">${formatFecha(p.fecha_baja)} — ${esc(p.motivo_baja||'')}</div>`:''}</div>
       <div class="card"><div class="card-label">Fecha de ingreso</div><div class="card-value" style="font-size:15px;">${formatFecha(p.fecha_ingreso)||'—'}</div></div>
       <div class="card"><div class="card-label">Inducción</div><div class="card-value" style="font-size:14px;"><span class="badge ${ind.cls}">${ind.label}</span></div></div>
