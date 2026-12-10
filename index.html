@@ -485,7 +485,7 @@
         <div class="form-group"><label>Período</label><select id="evPeriodo"><option>1° semestre</option><option>2° semestre</option></select></div>
         <div class="form-group"><label>Fecha de evaluación</label><input type="date" id="evFecha"></div>
       </div>
-      <div class="form-row full"><div class="form-group"><label>Evaluador (encargado de sector)</label><input type="text" id="evEvaluador"></div></div>
+      <div class="form-row full"><div class="form-group"><label>Evaluador</label><select id="evEvaluador"></select></div></div>
       <div id="evIndicadores" class="hint" style="background:var(--crema); border-radius:8px; padding:10px 12px; display:none;"></div>
       <div id="evCriteriosWrap"></div>
       <div class="form-row" style="margin-top:14px;">
@@ -520,6 +520,15 @@ const H_DET = ["id","cap_id","anio","personal","asistencia","fecha","ef_responsa
 const H_EVAL = ["id","anio","periodo","personal","puesto","puntaje_total","promedio","resultado","evaluador","fecha","observaciones","criterios"];
 
 const METODOS = ["Seguimiento en el puesto de trabajo (encargado de sector)","Cuestionario","Visual / observación directa","Revisión de registros (POES, temperaturas, vencimientos)","Seguimiento de evolución de indicadores","Evaluación de desempeño del colaborador","Auditoría interna","Otro"];
+
+const EVALUADORES = ["Dirección","Jefe de Cocina (Chef)","Nutricionista / Responsable del SGC","Encargado/a de Salón","Encargado/a de Barra","Encargada de Desayuno / Buffet","Administración"];
+function renderEvaluadorSelect(val){
+  const sel = document.getElementById('evEvaluador');
+  const ops = EVALUADORES.slice();
+  if (val && !ops.includes(val)) ops.push(val);
+  sel.innerHTML = '<option value="">— Seleccionar —</option>' + ops.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('');
+  sel.value = val || '';
+}
 
 const CRITERIOS = [
   ["Cumplimiento","Termina sus tareas en tiempo y forma"],
@@ -639,6 +648,8 @@ async function loadAll(){
   allCaps = []; allDetalle = []; allEval = [];
   const per = await Promise.all(years.map(y=>Promise.all([readSheet('CAPACITACIONES_'+y), readSheet('CAP_DETALLE_'+y), readSheet('EVAL_DESEMPENO_'+y)])));
   per.forEach(([c,d,e])=>{ allCaps=allCaps.concat(c); allDetalle=allDetalle.concat(d); allEval=allEval.concat(e); });
+  // Solo evaluaciones de personal de La Mezquita (descarta filas ajenas, p. ej. de una copia de otra planilla)
+  if (personal.length) allEval = allEval.filter(e=> personal.some(p=>namesMatch(p.nombre, e.personal)));
   document.getElementById('importBanner').style.display = (personal.length===0 ? 'flex' : 'none');
   if (readErrors > 0){
     setConn('err', `${readErrors} lectura(s) fallaron — recargá`);
@@ -1317,7 +1328,7 @@ window.openEvalModal = function(id){
   if (e) document.getElementById('evPersonal').value = e.personal;
   document.getElementById('evPeriodo').value = e ? e.periodo : (new Date().getMonth()<6 ? '1° semestre' : '2° semestre');
   document.getElementById('evFecha').value = e ? isoFecha(e.fecha) : hoyIso();
-  document.getElementById('evEvaluador').value = e ? e.evaluador : '';
+  renderEvaluadorSelect(e ? e.evaluador : '');
   document.getElementById('evObs').value = e ? e.observaciones : '';
   let scores = {}; try{ scores = e && e.criterios ? JSON.parse(e.criterios) : {}; }catch(_){}
   renderCriteriosGrid(scores); recalcEval(); mostrarIndicadores();
@@ -1328,7 +1339,7 @@ document.getElementById('evGuardar').addEventListener('click', async ()=>{
   const scores = {}; let total=0, n=0;
   document.querySelectorAll('.ev-crit').forEach(s=>{ if (s.value){ scores[s.dataset.item]=Number(s.value); total+=Number(s.value); n++; } });
   if (!n){ alert('Completá al menos un criterio.'); return; }
-  if (!document.getElementById('evEvaluador').value.trim()){ alert('Indicá quién evalúa (encargado de sector).'); return; }
+  if (!document.getElementById('evEvaluador').value.trim()){ alert('Seleccioná quién evalúa.'); return; }
   const promedio = Math.round((total/n)*100)/100;
   const nombre = document.getElementById('evPersonal').value;
   const p = personal.find(x=>x.nombre===nombre);
