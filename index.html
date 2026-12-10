@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LA MEZQUITA — RRHH</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
   :root{
     --prim:#3E6B45; --prim-osc:#2F5233; --prim-clara:#A9C9A4;
@@ -92,6 +93,10 @@
   .status-dot{width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:6px;}
   .status-ok{background:#7BD89F;} .status-err{background:#FF8A7A;} .status-wait{background:#F5C76B;}
   .hint{font-size:11.5px; color:var(--gris-700); line-height:1.5;}
+  .org-wrap{overflow:auto; border:1px solid var(--gris-200); border-radius:8px; background:#fff;}
+  .seg{display:inline-flex; border:1px solid var(--gris-400); border-radius:8px; overflow:hidden;}
+  .seg button{border:none; background:#fff; padding:7px 12px; font-size:12.5px; font-weight:700; cursor:pointer; color:var(--gris-700); font-family:inherit;}
+  .seg button.active{background:var(--prim-osc); color:#fff;}
   .banner{background:var(--crema); border:1px solid var(--prim-clara); border-radius:10px; padding:14px 18px; margin-bottom:20px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;}
   .banner.demo{background:var(--amarillo-bg); border-color:#E8C27A;}
   .banner p{margin:0; font-size:12.5px; color:var(--gris-700); max-width:760px;}
@@ -123,6 +128,7 @@
       <div class="nav-item active" data-tab="resumen">&#9673; Resumen</div>
       <div class="nav-item" data-tab="nomina">&#128100; Nómina</div>
       <div class="nav-item" data-tab="perfiles">&#128203; Perfiles de puesto</div>
+      <div class="nav-item" data-tab="organigrama">&#128202; Organigrama</div>
       <div class="nav-item" data-tab="carnets">&#129706; Carnets manipulación <span class="nav-count" id="navCarnetCount"></span></div>
       <div class="nav-item" data-tab="capacitaciones">&#127891; Capacitaciones</div>
       <div class="nav-item" data-tab="desempeno">&#11088; Desempeño</div>
@@ -214,7 +220,7 @@
             <label>Estado</label>
             <select id="filterEstadoPerfil"><option value="">Todos</option><option selected>Activo</option><option>Baja</option></select>
           </div>
-          <button class="btn btn-primary" id="btnNuevoPerfil">+ Nuevo perfil de puesto</button>
+          <div style="display:flex;gap:8px;"><button class="btn btn-ghost" onclick="descargarTodosPDF()">&#128424; PDF de todos los perfiles</button><button class="btn btn-primary" id="btnNuevoPerfil">+ Nuevo perfil de puesto</button></div>
         </div>
         <div class="hint" style="margin-bottom:10px;border-left:3px solid var(--prim-osc);"><b>P-RH-01 Rev. 01, etapa 1:</b> cada vez que se crea o modifica un puesto, o se asigna un rol del SGC, se actualiza el perfil y se verifica contra los requisitos legales aplicables (p. ej. carnet de manipulador de alimentos). El tablero pide confirmar esa verificación al guardar y la deja en el Historial.</div>
         <div class="hint" style="margin-bottom:10px;">Anexo I del P-RH-01 (P-RH-01-A1 Rev. 01). Los ocupantes se calculan solos a partir de la Nómina. Los perfiles marcados <span class="badge badge-amarillo">A completar</span> todavía no tienen misión o funciones cargadas.</div>
@@ -225,6 +231,29 @@
           </table>
         </div>
         <div class="empty" id="perfilesEmpty" style="display:none;"><div class="empty-icon">&#128203;</div>Sin perfiles cargados todavía.</div>
+      </div>
+    </div>
+
+    <!-- ORGANIGRAMA -->
+    <div class="tab-content" id="tab-organigrama" style="display:none;">
+      <div class="panel">
+        <div class="toolbar">
+          <div class="filters">
+            <div class="seg"><button id="orgModoF" class="active" onclick="setOrgModo('funcional')">Funcional</button><button id="orgModoN" onclick="setOrgModo('nominal')">Nominal</button></div>
+            <span class="hint" id="orgNota">Se arma solo con el campo "Depende de" de cada perfil. Doble clic en una caja para abrir el perfil.</span>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-ghost" onclick="exportOrgSVG()">&#11015; SVG</button>
+            <button class="btn btn-primary" onclick="imprimirOrganigrama()">&#128424; Imprimir / PDF</button>
+          </div>
+        </div>
+        <div class="org-wrap"><svg id="orgSVG" xmlns="http://www.w3.org/2000/svg" width="100%" style="min-width:900px;display:block"><g id="orgContent"></g></svg></div>
+        <div id="orgSinPuesto"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Dependencias</div>
+        <div class="hint" style="margin-bottom:10px">Cambiá de quién depende cada puesto y el organigrama se redibuja. El cambio queda en el Historial (P-RH-01, etapa 1).</div>
+        <div class="table-wrap"><table><thead><tr><th>Puesto</th><th>Depende de</th><th>Sector</th><th>Ocupantes</th><th></th></tr></thead><tbody id="orgTbody"></tbody></table></div>
       </div>
     </div>
 
@@ -374,12 +403,13 @@
       <div class="form-row three">
         <div class="form-group"><label>Puesto</label><input type="text" id="pfPuesto"></div>
         <div class="form-group"><label>Sector / Área</label><input type="text" id="pfSector" list="sectoresList"></div>
-        <div class="form-group"><label>Reporta a</label><input type="text" id="pfReporta"></div>
+        <div class="form-group"><label>Reporta a (texto del perfil)</label><input type="text" id="pfReporta"></div>
       </div>
       <div class="form-row">
         <div class="form-group"><label>Carnet de manipulación</label><select id="pfCarnet"><option>Obligatorio</option><option>Preferente</option><option>No requerido</option><option>A definir</option></select></div>
         <div class="form-group"><label>Ocupantes actuales</label><input type="text" id="pfOcupantes" readonly></div>
       </div>
+      <div class="form-row full"><div class="form-group"><label>Depende de (arma el organigrama)</label><select id="pfDepende"></select></div></div>
       <div class="form-row full"><div class="form-group"><label>Rol en el SGC</label><input type="text" id="pfRolSgc" placeholder="Ej.: Responsable del SGC · Encargado de sector · Responsable de Compras · Manipulador de alimentos"></div></div>
       <div class="form-row full"><div class="form-group"><label>Misión del puesto</label><textarea id="pfMision" rows="2"></textarea></div></div>
       <div class="form-row full"><div class="form-group"><label>Funciones principales</label><textarea id="pfFunciones" rows="5"></textarea></div></div>
@@ -391,7 +421,7 @@
       <div class="form-row full"><div class="form-group"><label>Competencias necesarias (experiencia, habilidades, requisitos de ingreso)</label><textarea id="pfCompetencias" rows="4"></textarea></div></div>
       <div class="form-row full"><div class="form-group" style="background:#FFF8E1;border:1px solid #F0D58C;border-radius:6px;padding:8px 10px;"><label style="display:flex;gap:8px;align-items:flex-start;text-transform:none;font-weight:600;"><input type="checkbox" id="pfVerifLegal" style="width:auto;margin-top:2px;"> Verifiqué el perfil contra los requisitos legales aplicables (carnet de manipulador de alimentos, edad mínima, habilitaciones) — P-RH-01 Rev. 01, etapa 1</label></div></div>
     </div>
-    <div class="modal-foot"><button class="btn btn-ghost" data-close="perfilOverlay">Cancelar</button><button class="btn btn-primary" id="pfGuardar">Guardar</button></div>
+    <div class="modal-foot"><button class="btn btn-ghost" id="pfPdf" style="margin-right:auto;">&#128424; PDF del perfil</button><button class="btn btn-ghost" data-close="perfilOverlay">Cancelar</button><button class="btn btn-primary" id="pfGuardar">Guardar</button></div>
   </div>
 </div>
 <datalist id="sectoresList"></datalist>
@@ -516,7 +546,7 @@ const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbyNmDOFyevFYr0pyc
 // La columna vto_carnet de la planilla se conserva y ahora guarda la fecha del carnet (emisión o la impresa en carnets anteriores).
 
 const H_PERSONAL = ["id","nombre","puesto","ocupacion_original","estado","fecha_ingreso","fecha_baja","motivo_baja","plazo_induccion_dias","estado_induccion","fecha_eval_induccion","resultado_induccion","vto_carnet","obs_carnet"];
-const H_PERFILES = ["id","puesto","sector","reporta_a","mision","funciones","equipos","documentos","indicadores","competencias","carnet_req","estado","rol_sgc"];
+const H_PERFILES = ["id","puesto","sector","reporta_a","mision","funciones","equipos","documentos","indicadores","competencias","carnet_req","estado","rol_sgc","depende_de"];
 const H_HIST = ["id","fecha","tipo","entidad","detalle"];
 const H_CAP = ["id","anio","actividad","objetivo","sector","responsable","estado","mes_programado","motivo_reprogramacion"];
 const H_DET = ["id","cap_id","anio","personal","asistencia","fecha","ef_responsable","ef_metodo","ef_fecha","ef_resultado","ef_obs"];
@@ -690,6 +720,7 @@ document.getElementById('btnImportar').addEventListener('click', importarSeed);
 const TITLES = {
   resumen:["Resumen","Estado general de RRHH — La Mezquita Restaurante & Bar"],
   nomina:["Nómina","Alta, baja, inducción y carnet de cada colaborador"],
+  organigrama:["Organigrama","Funcional y nominal — se arma solo desde los perfiles (Depende de) y la Nómina"],
   perfiles:["Perfiles de puesto","P-RH-01-A1 Rev. 01 (30/10/2026) — Anexo I del P-RH-01: puestos, roles del SGC y carnet de manipulación"],
   carnets:["Carnets de manipulación de alimentos","Registro de carnets — requisito BPM (sin vencimiento, Decreto 697/2026)"],
   capacitaciones:["Capacitaciones","Plan y registro — eficacia individual por asistente"],
@@ -703,6 +734,7 @@ function goTab(tab){
   document.getElementById('pageTitle').textContent = TITLES[tab][0];
   document.getElementById('pageSub').textContent = TITLES[tab][1];
   if (tab==='ficha') renderFicha();
+  if (tab==='organigrama'){ renderOrgTable(); drawOrganigrama(); }
 }
 document.querySelectorAll('.nav-item').forEach(item=> item.addEventListener('click', ()=> goTab(item.dataset.tab)));
 document.querySelectorAll('[data-close]').forEach(btn=> btn.addEventListener('click', ()=> document.getElementById(btn.dataset.close).classList.remove('open')));
@@ -928,6 +960,7 @@ function renderPerfiles(){
       <td>${p.estado==='Activo' ? '<span class="badge badge-verde">Activo</span>' : '<span class="badge badge-gris">Baja</span>'}</td>
       <td style="white-space:nowrap;">
         <button class="btn btn-ghost btn-sm" onclick="editPerfil('${p.id}')">Ver / Editar</button>
+        <button class="btn btn-primary btn-sm" onclick="descargarPerfilPDF('${p.id}')">&#128424; PDF</button>
         ${p.estado==='Activo'
           ? `<button class="btn btn-danger btn-sm" onclick="bajaPerfil('${p.id}')">Dar de baja</button>`
           : `<button class="btn btn-ghost btn-sm" onclick="reactivarPerfil('${p.id}')">Reactivar</button>`}
@@ -936,10 +969,11 @@ function renderPerfiles(){
   }).join('');
 }
 document.getElementById('filterEstadoPerfil').addEventListener('change', renderPerfiles);
-const PF_FIELDS = {pfPuesto:'puesto',pfSector:'sector',pfReporta:'reporta_a',pfMision:'mision',pfFunciones:'funciones',pfEquipos:'equipos',pfDocumentos:'documentos',pfIndicadores:'indicadores',pfCompetencias:'competencias',pfCarnet:'carnet_req',pfRolSgc:'rol_sgc'};
+const PF_FIELDS = {pfPuesto:'puesto',pfSector:'sector',pfReporta:'reporta_a',pfMision:'mision',pfFunciones:'funciones',pfEquipos:'equipos',pfDocumentos:'documentos',pfIndicadores:'indicadores',pfCompetencias:'competencias',pfCarnet:'carnet_req',pfRolSgc:'rol_sgc',pfDepende:'depende_de'};
 document.getElementById('btnNuevoPerfil').addEventListener('click', ()=>{
   document.getElementById('perfilModalTitle').textContent='Nuevo perfil de puesto';
   document.getElementById('pfId').value='';
+  fillDependeSelect(null);
   Object.keys(PF_FIELDS).forEach(id=>document.getElementById(id).value='');
   document.getElementById('pfCarnet').value='Obligatorio';
   document.getElementById('pfOcupantes').value='';
@@ -950,6 +984,7 @@ window.editPerfil = function(id){
   const p = perfiles.find(x=>x.id===id); if (!p) return;
   document.getElementById('perfilModalTitle').textContent='Perfil de puesto — '+p.puesto;
   document.getElementById('pfId').value=p.id;
+  fillDependeSelect(p);
   Object.entries(PF_FIELDS).forEach(([el,f])=>document.getElementById(el).value=p[f]||'');
   if (!p.carnet_req) document.getElementById('pfCarnet').value='A definir';
   document.getElementById('pfOcupantes').value = ocupantesDe(p.puesto).map(o=>o.nombre).join(', ') || 'Vacante';
@@ -961,12 +996,14 @@ document.getElementById('pfGuardar').addEventListener('click', async ()=>{
   const data = {}; Object.entries(PF_FIELDS).forEach(([el,f])=>data[f]=document.getElementById(el).value);
   data.puesto = data.puesto.trim();
   if (!data.puesto){ alert('Completá el puesto.'); return; }
+  if (id && data.depende_de && esDescendiente(data.depende_de, perfiles.find(z=>z.id===id).puesto)){ showToast('Esa dependencia genera un ciclo en el organigrama.'); return; }
   if (!document.getElementById('pfVerifLegal').checked){ showToast('Antes de guardar, verificá el perfil contra los requisitos legales y marcá la casilla (P-RH-01, etapa 1).'); return; }
   const vl = ' — verificado contra requisitos legales (carnet: '+(data.carnet_req||'A definir')+')';
   if (id){
     const p = perfiles.find(x=>x.id===id);
     if (p.puesto !== data.puesto){
       personal.forEach(x=>{ if (x.puesto===p.puesto) x.puesto=data.puesto; });
+      perfiles.forEach(z=>{ if (z.depende_de===p.puesto) z.depende_de=data.puesto; });
       await writeSheet('PERSONAL', H_PERSONAL, personal);
     }
     const rolPrev = p.rol_sgc||'';
@@ -1538,7 +1575,302 @@ function renderAll(){
   renderFiltersCap();
   renderNomina(); renderPerfiles(); renderCarnets(); renderCapTable(); renderEval(); renderResumen();
   if (document.getElementById('tab-ficha').style.display!=='none') renderFicha();
+  if (document.getElementById('tab-organigrama').style.display!=='none'){ renderOrgTable(); drawOrganigrama(); }
 }
+
+/* ---------------- ORGANIGRAMA (funcional / nominal) ---------------- */
+const EMPRESA = 'LA MEZQUITA', RAZON = 'La Mezquita Restaurante & Bar';
+const FORM_PERFIL = {codigo:'P-RH-01-A1', rev:'01', fecha:'2026-10-30', titulo:'PERFIL DE PUESTO'};
+function fmtF(v){ const s = isoFecha(v); if (!s) return ''; const [a,m,d] = s.split('-'); return `${d}/${m}/${a}`; }
+function lineas(t){ return String(t||'').split(/\n|•/).map(s=>s.trim().replace(/^[-–·]\s*/,'')).filter(Boolean); }
+function esDescendiente(candidato, puesto){
+  let a = candidato, g = 0;
+  while (a && g++<50){ if (a===puesto) return true; const s = perfiles.find(z=>z.puesto===a); a = s ? s.depende_de : ''; }
+  return false;
+}
+function fillDependeSelect(p){
+  const act = perfiles.filter(o=>o.estado==='Activo' && (!p || o.id!==p.id));
+  document.getElementById('pfDepende').innerHTML = '<option value="">— Nivel máximo —</option>' + act.map(o=>`<option value="${esc(o.puesto)}">${esc(o.puesto)}</option>`).join('');
+}
+let ORG_MODO = 'funcional';
+window.setOrgModo = m=>{
+  ORG_MODO = m;
+  document.getElementById('orgModoF').classList.toggle('active', m==='funcional');
+  document.getElementById('orgModoN').classList.toggle('active', m==='nominal');
+  document.getElementById('orgNota').textContent = m==='nominal' ? 'Nominal — cada caja lista a las personas activas de la Nómina.' : 'Se arma solo con el campo "Depende de" de cada perfil. Doble clic en una caja para abrir el perfil.';
+  drawOrganigrama();
+};
+function renderOrgTable(){
+  const act = perfiles.filter(p=>p.estado==='Activo');
+  document.getElementById('orgTbody').innerHTML = act.map(p=>{
+    const opts = '<option value="">— Nivel máximo —</option>' + act.filter(o=>o.id!==p.id).map(o=>`<option value="${esc(o.puesto)}" ${o.puesto===p.depende_de?'selected':''}>${esc(o.puesto)}</option>`).join('');
+    const occ = ocupantesDe(p.puesto);
+    return `<tr><td><b>${esc(p.puesto)}</b></td>
+      <td><select style="min-width:220px" onchange="cambiarDependencia('${p.id}', this.value)">${opts}</select></td>
+      <td>${esc(p.sector||'—')}</td><td>${occ.length || '<span class="badge badge-amarillo">Vacante</span>'}</td>
+      <td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="editPerfil('${p.id}')">Perfil</button> <button class="btn btn-primary btn-sm" onclick="descargarPerfilPDF('${p.id}')">PDF</button></td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="hint" style="text-align:center;padding:20px">Cargá perfiles de puesto para generar el organigrama.</td></tr>';
+}
+window.cambiarDependencia = async (id, nuevo)=>{
+  const p = perfiles.find(x=>x.id===id);
+  if (nuevo && esDescendiente(nuevo, p.puesto)){ showToast('Esa dependencia genera un ciclo en el organigrama'); renderOrgTable(); return; }
+  const prev = p.depende_de || 'nivel máximo';
+  p.depende_de = nuevo;
+  await writeSheet('PERFILES', H_PERFILES, perfiles);
+  await saveHistorial('Edición perfil', p.puesto, `Organigrama: cambia la dependencia de ${prev} a ${nuevo || 'nivel máximo'}`);
+  renderOrgTable(); drawOrganigrama();
+  showToast('Organigrama actualizado · '+p.puesto);
+};
+function drawOrganigrama(){
+  const svg = document.getElementById('orgContent'), root = document.getElementById('orgSVG');
+  svg.innerHTML = '';
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs)=>{ const e = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v)); return e; };
+  const partir = (texto, max)=>{
+    const ws = String(texto).split(' '), ls = []; let a = '';
+    ws.forEach(w=>{ if (!a) a=w; else if ((a+' '+w).length<=max) a+=' '+w; else { ls.push(a); a=w; } });
+    if (a) ls.push(a); if (ls.length>3){ ls.length=3; ls[2]=ls[2].slice(0,max-1)+'…'; } return ls;
+  };
+  const nominal = ORG_MODO==='nominal';
+  const W = nominal ? 190 : 160, HGAP = 16, GAPV = 34, PAD = 22, MAXN = 12;
+  const nodos = perfiles.filter(p=>p.estado==='Activo');
+  const sp = activos().filter(e=>!perfilDe(e.puesto));
+  document.getElementById('orgSinPuesto').innerHTML = sp.length ? `<div class="banner" style="margin-top:14px;margin-bottom:0"><p><b>⚠ Personal sin perfil de puesto (${sp.length})</b> — no aparece en el organigrama: ${sp.map(e=>esc(e.nombre)+' ('+esc(e.puesto||'sin puesto')+')').join(' · ')}</p></div>` : '';
+  if (!nodos.length){
+    root.setAttribute('viewBox','0 0 900 120');
+    const t = el('text',{x:450,y:60,'text-anchor':'middle','font-size':'13',fill:'#4F5A4C','font-family':'Segoe UI,Arial,sans-serif'}); t.textContent='Cargá perfiles de puesto para generar el organigrama.'; svg.appendChild(t); return;
+  }
+  const byName = {}; nodos.forEach(n=>byName[n.puesto]=n);
+  const hijosDe = n => nodos.filter(x=>x.depende_de===n.puesto && x!==n);
+  const caja = {};
+  nodos.forEach(n=>{
+    const ls = partir(n.puesto, nominal?26:22);
+    let nombres=[], todos=[];
+    if (nominal){ todos = ocupantesDe(n.puesto).map(o=>o.nombre).sort((a,b)=>a.localeCompare(b,'es')); nombres = !todos.length ? ['Vacante'] : todos.length>MAXN ? [...todos.slice(0,MAXN-1), `+ ${todos.length-(MAXN-1)} más`] : todos; }
+    caja[n.id] = {ls, nombres, todos, h: nominal ? 24 + ls.length*12 + nombres.length*11.5 + 8 : 22 + ls.length*12 + 12};
+  });
+  const raices = nodos.filter(n=>!n.depende_de || !byName[n.depende_de]);
+  const vistos = new Set();
+  const marcar = (n,g)=>{ if (vistos.has(n.id)||g>80) return; vistos.add(n.id); hijosDe(n).forEach(h=>marcar(h,g+1)); };
+  raices.forEach(r=>marcar(r,0)); nodos.forEach(n=>{ if (!vistos.has(n.id)){ raices.push(n); marcar(n,0); } });
+  const pos = {}; let cx = PAD;
+  function layout(n, d, g){
+    const hs = g>60 ? [] : hijosDe(n).filter(h=>!pos[h.id]);
+    if (!hs.length){ pos[n.id]={x:cx, d}; cx += W+HGAP; return pos[n.id].x; }
+    pos[n.id]={x:0, d};
+    const xs = hs.map(h=>layout(h, d+1, g+1));
+    pos[n.id].x = (xs[0]+xs[xs.length-1])/2; return pos[n.id].x;
+  }
+  raices.forEach(r=>{ layout(r,0,0); cx += HGAP; });
+  const levelH = {}; Object.entries(pos).forEach(([id,p])=>levelH[p.d]=Math.max(levelH[p.d]||0, caja[id].h));
+  const maxD = Math.max(...Object.values(pos).map(p=>p.d)); const levelY = {}; let ya = PAD + 30;
+  for (let d=0; d<=maxD+1; d++){ levelY[d]=ya; ya += (levelH[d]||46) + GAPV; }
+  Object.values(pos).forEach(p=>p.y=levelY[p.d]);
+  const maxX = Math.max(...Object.values(pos).map(p=>p.x));
+  const maxBottom = Math.max(...Object.entries(pos).map(([id,p])=>p.y+caja[id].h));
+  const svgW = Math.max(900, maxX+W+PAD); const off = (svgW-(maxX+W+PAD))/2;
+  Object.values(pos).forEach(p=>p.x += off);
+  const tt = el('text',{x:svgW/2, y:PAD+6, 'text-anchor':'middle','font-family':'Segoe UI,Arial,sans-serif','font-size':'14','font-weight':'700',fill:'#1F2A1F'});
+  tt.textContent = `Organigrama ${nominal?'nominal':'funcional'} — ${RAZON} · ${fmtF(hoyIso())}`; svg.appendChild(tt);
+  nodos.forEach(p=>{
+    const hs = hijosDe(p).filter(h=>pos[h.id]); const f = pos[p.id]; if (!f || !hs.length) return;
+    const x1 = f.x+W/2, y1 = f.y+caja[p.id].h, mid = levelY[f.d+1]-GAPV/2;
+    svg.appendChild(el('path',{d:`M${x1},${y1} L${x1},${mid}`, stroke:'#2F5233','stroke-width':'1.3',fill:'none'}));
+    hs.forEach(h=>{ const x2 = pos[h.id].x+W/2; svg.appendChild(el('path',{d:`M${x1},${mid} L${x2},${mid} L${x2},${pos[h.id].y}`, stroke:'#2F5233','stroke-width':'1.3',fill:'none'})); });
+  });
+  nodos.forEach(p=>{
+    const c = pos[p.id]; if (!c) return; const k = caja[p.id];
+    const raiz = c.d===0, seg = c.d===1;
+    const fill = raiz ? '#1E3522' : seg ? '#3E6B45' : '#E2EFDA';
+    const stroke = raiz ? '#12200F' : seg ? '#2F5233' : '#3E6B45';
+    const color = raiz || seg ? '#ffffff' : '#1F2A1F';
+    const sub = raiz ? '#CFE3C9' : seg ? '#E2EFDA' : '#2F5233';
+    const g = el('g',{});
+    g.appendChild(el('rect',{x:c.x, y:c.y, width:W, height:k.h, rx:'7', fill, stroke, 'stroke-width':raiz?'1.4':'1'}));
+    const FF = 'Segoe UI,Arial,sans-serif', L = k.ls.length;
+    k.ls.forEach((ln,i)=>{ const t = el('text',{x:c.x+W/2, y:c.y+16+i*12,'text-anchor':'middle','font-family':FF,'font-size':'11.5','font-weight':'700',fill:color}); t.textContent=ln; g.appendChild(t); });
+    if (!nominal){
+      const a = el('text',{x:c.x+W/2, y:c.y+16+L*12+2,'text-anchor':'middle','font-family':FF,'font-size':'9',fill:sub}); a.textContent=p.sector||''; g.appendChild(a);
+    } else {
+      const s = el('text',{x:c.x+W/2, y:c.y+16+L*12,'text-anchor':'middle','font-family':FF,'font-size':'8.5',fill:sub}); s.textContent=(p.sector?p.sector+' · ':'')+k.todos.length+(k.todos.length===1?' persona':' personas'); g.appendChild(s);
+      const sy = c.y+23+L*12; g.appendChild(el('line',{x1:c.x+10,y1:sy,x2:c.x+W-10,y2:sy,stroke:raiz||seg?'rgba(255,255,255,.4)':'#A9C9A4','stroke-width':'.8'}));
+      k.nombres.forEach((nm,j)=>{ const vac = nm==='Vacante' && !k.todos.length; const t = el('text',{x:c.x+W/2, y:sy+12+j*11.5,'text-anchor':'middle','font-family':FF,'font-size':'9.5','font-style':vac?'italic':'normal',fill:vac?sub:color}); t.textContent = nm.length>30?nm.slice(0,29)+'…':nm; g.appendChild(t); });
+    }
+    const tip = el('title',{}); tip.textContent = p.puesto+(p.sector?' · '+p.sector:'')+(nominal?(k.todos.length?'\n'+k.todos.join('\n'):'\nVacante'):'')+'\n(doble clic para abrir el perfil)'; g.appendChild(tip);
+    g.style.cursor='pointer'; g.addEventListener('dblclick', ()=>editPerfil(p.id));
+    svg.appendChild(g);
+  });
+  root.setAttribute('viewBox', `0 0 ${svgW} ${maxBottom+PAD}`);
+  root.setAttribute('height', Math.min(1000, maxBottom+PAD));
+}
+function svgString(){
+  const s = document.getElementById('orgSVG').cloneNode(true);
+  s.removeAttribute('style'); s.setAttribute('width', s.getAttribute('viewBox').split(' ')[2]); s.setAttribute('height', s.getAttribute('viewBox').split(' ')[3]);
+  return new XMLSerializer().serializeToString(s);
+}
+window.exportOrgSVG = ()=>{
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([svgString()],{type:'image/svg+xml'}));
+  a.download = `Organigrama_${ORG_MODO}_La_Mezquita_${hoyIso()}.svg`; a.click();
+};
+window.imprimirOrganigrama = ()=>{
+  const w = window.open('', '_blank');
+  if (!w){ showToast('Habilitá las ventanas emergentes para imprimir.'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Organigrama ${ORG_MODO} — ${EMPRESA}</title><style>@page{size:A4 landscape;margin:10mm}body{margin:0;font-family:Arial,sans-serif}.cab{display:flex;justify-content:space-between;align-items:center;border:1px solid #555;padding:6px 10px;margin-bottom:6mm}.cab b{font-size:15px;letter-spacing:1.5px;color:#2F5233}.cab small{font-size:9px;color:#555}svg{width:100%;height:auto;max-height:170mm}.pie{font-size:9px;color:#777;margin-top:6px;display:flex;justify-content:space-between}</style></head><body><div class="cab"><div><b>LA MEZQUITA</b><br><small>RESTAURANTE &amp; BAR</small></div><div style="font-weight:700;font-size:13px">ORGANIGRAMA ${ORG_MODO.toUpperCase()}</div><small>${FORM_PERFIL.codigo} Rev. ${FORM_PERFIL.rev}</small></div>${svgString()}<div class="pie"><span>${RAZON} · Organigrama ${ORG_MODO}</span><span>Impreso desde Tablero RRHH el ${fmtF(hoyIso())}</span></div><script>setTimeout(()=>window.print(),300)<\/script></body></html>`);
+  w.document.close();
+};
+
+/* ---------------- PDF DEL PERFIL (P-RH-01-A1) ---------------- */
+function _nuevoDoc(){
+  if (!window.jspdf || !window.jspdf.jsPDF){ showToast('No se pudo cargar el generador de PDF. Revisá la conexión.'); return null; }
+  return new window.jspdf.jsPDF({unit:'mm', format:'a4', compress:true});
+}
+const _slug = t=>String(t).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'');
+const _pdfTxt = t=>String(t==null?'':t).replace(/[→]/g,'>').replace(/[≥]/g,'>=').replace(/[≤]/g,'<=').replace(/[—–]/g,'-').replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/[^\x00-\xFF]/g,'');
+function _encabezado(doc){
+  const W = doc.internal.pageSize.getWidth(), M = 14, CW = W-M*2, top = 10, H = 22, cLogo = 46, cCod = 50;
+  doc.setDrawColor(60,60,60); doc.setLineWidth(.35); doc.rect(M, top, CW, H);
+  doc.line(M+cLogo, top, M+cLogo, top+H); doc.line(M+CW-cCod, top, M+CW-cCod, top+H);
+  doc.setFont('times','bold'); doc.setFontSize(13); doc.setTextColor(47,82,51); doc.text('LA MEZQUITA', M+cLogo/2, top+10, {align:'center'});
+  doc.setFont('helvetica','normal'); doc.setFontSize(6.5); doc.setTextColor(90,90,90); doc.text('RESTAURANTE & BAR', M+cLogo/2, top+15, {align:'center'});
+  const midX = M+cLogo+(CW-cLogo-cCod)/2;
+  doc.setTextColor(20,20,20); doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.text(FORM_PERFIL.titulo, midX, top+9.5, {align:'center'});
+  doc.setFont('helvetica','normal'); doc.setFontSize(7.6); doc.setTextColor(90,90,90);
+  doc.text('Anexo I del P-RH-01 · SGC ISO 9001 (versión vigente) / BPM', midX, top+16, {align:'center'});
+  doc.setFillColor(226,239,218); doc.rect(M+CW-cCod+.2, top+.2, cCod-.4, H/4-.2, 'F');
+  doc.setFont('helvetica','bold'); doc.setFontSize(7); doc.setTextColor(47,82,51); doc.text('DOCUMENTO CONTROLADO', M+CW-cCod/2, top+H/8+1.1, {align:'center'});
+  const x0 = M+CW-cCod, filas = [['Código',FORM_PERFIL.codigo],['Revisión',FORM_PERFIL.rev],['Fecha',fmtF(FORM_PERFIL.fecha)]], fh = (H-H/4)/filas.length;
+  filas.forEach((f,i)=>{
+    const yy = top+H/4+i*fh;
+    doc.setDrawColor(150,150,150); doc.setLineWidth(.2); doc.line(x0, yy, M+CW, yy);
+    doc.setFont('helvetica','normal'); doc.setFontSize(7.4); doc.setTextColor(90,90,90); doc.text(f[0]+':', x0+2.5, yy+fh/2+1.2);
+    doc.setFont('helvetica','bold'); doc.setTextColor(20,20,20); doc.text(f[1], M+CW-2.5, yy+fh/2+1.2, {align:'right'});
+  });
+  return top+H;
+}
+function _pie(doc, rangos){
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  rangos.forEach(r=>{
+    const tot = r.hasta-r.desde+1;
+    for (let i=r.desde; i<=r.hasta; i++){
+      doc.setPage(i);
+      doc.setDrawColor(200,200,200); doc.setLineWidth(.3); doc.line(16, H-12, W-16, H-12);
+      doc.setFont('helvetica','normal'); doc.setFontSize(7); doc.setTextColor(130,130,130);
+      doc.text(_pdfTxt(`${RAZON}  ·  ${FORM_PERFIL.codigo} Rev. ${FORM_PERFIL.rev}  ·  ${r.titulo}`), 16, H-8);
+      doc.text(`Página ${i-r.desde+1} de ${tot}  ·  Impreso desde Tablero RRHH el ${fmtF(hoyIso())}`, W-16, H-8, {align:'right'});
+    }
+  });
+}
+function _extractoOrg(doc, p, x, y, w){
+  const cadena = []; let a = p.depende_de, g = 0;
+  while (a && g++<20){ cadena.unshift(a); const s = perfiles.find(z=>z.puesto===a); a = s ? s.depende_de : ''; }
+  const sups = cadena.length>3 ? cadena.slice(-3) : cadena;
+  const hijos = perfiles.filter(z=>z.depende_de===p.puesto && z.estado==='Activo').map(z=>z.puesto);
+  const bw = Math.min(w-4, 56), bh = 9, gap = 5, cx = x+w/2; let yy = y;
+  doc.setFont('helvetica','bold'); doc.setFontSize(7); doc.setTextColor(47,82,51); doc.text('UBICACIÓN EN EL ORGANIGRAMA', cx, yy, {align:'center'}); yy += 3.5;
+  function caja(t, cxx, yb, an, est){
+    const fill = est==='yo' ? [62,107,69] : est==='hijo' ? [245,247,243] : [226,239,218];
+    doc.setFillColor(...fill); doc.setDrawColor(47,82,51); doc.setLineWidth(est==='yo'?.5:.3);
+    doc.roundedRect(cxx-an/2, yb, an, bh, 1, 1, 'FD');
+    doc.setTextColor(...(est==='yo'?[255,255,255]:[30,30,30])); doc.setFont('helvetica', est==='yo'?'bold':'normal');
+    let fs = est==='hijo'?6.2:7; doc.setFontSize(fs); let ls = doc.splitTextToSize(_pdfTxt(t), an-3);
+    while (ls.length>2 && fs>5.2){ fs-=.3; doc.setFontSize(fs); ls = doc.splitTextToSize(_pdfTxt(t), an-3); }
+    if (ls.length>2){ ls = ls.slice(0,2); ls[1] = ls[1].slice(0,-3)+'...'; }
+    const lh = fs*.38; ls.forEach((ln,i)=>doc.text(ln, cxx, yb+bh/2+1-(ls.length-1)*lh/2+i*lh, {align:'center'}));
+  }
+  function flecha(y1,y2){ doc.setDrawColor(90,90,90); doc.setLineWidth(.3); doc.line(cx,y1,cx,y2); doc.setFillColor(90,90,90); doc.triangle(cx-1.1,y2-1.6,cx+1.1,y2-1.6,cx,y2,'F'); }
+  sups.forEach(s=>{ caja(s, cx, yy, bw, 'sup'); flecha(yy+bh, yy+bh+gap); yy += bh+gap; });
+  caja(p.puesto, cx, yy, bw, 'yo'); yy += bh;
+  if (hijos.length){
+    const max = 3, vis = hijos.length>max ? hijos.slice(0,max-1).concat(['+ '+(hijos.length-(max-1))+' puestos más']) : hijos;
+    const n = vis.length, hg = 2.5, hw = Math.min(40, (w-hg*(n-1))/n), ybar = yy+gap/2+.5, yh = yy+gap+1;
+    doc.setDrawColor(90,90,90); doc.setLineWidth(.3); doc.line(cx, yy, cx, ybar);
+    const xs = vis.map((_,i)=>x+w/2-((n*hw+(n-1)*hg)/2)+hw/2+i*(hw+hg));
+    if (n>1) doc.line(xs[0], ybar, xs[n-1], ybar);
+    vis.forEach((h,i)=>{ doc.line(xs[i], ybar, xs[i], yh); caja(h, xs[i], yh, hw, 'hijo'); });
+    yy = yh+bh;
+  } else { doc.setFont('helvetica','italic'); doc.setFontSize(6.6); doc.setTextColor(120,120,120); doc.text('(No tiene personal a cargo)', cx, yy+4, {align:'center'}); yy += 6; }
+  return yy;
+}
+function _pdfPerfil(doc, p){
+  const W = doc.internal.pageSize.getWidth(), Hpg = doc.internal.pageSize.getHeight(), M = 16, CW = W-M*2, VER = [47,82,51], TX = [40,45,40];
+  let y = 0;
+  const nuevaHoja = ()=>{ y = _encabezado(doc) + 8; };
+  const espacio = h=>{ if (y+h > Hpg-18){ doc.addPage(); nuevaHoja(); } };
+  const rotulo = (t, n)=>{ espacio(14); y += 2.5; doc.setFillColor(226,239,218); doc.rect(M, y-4.2, CW, 6.2, 'F'); doc.setFont('helvetica','bold'); doc.setFontSize(9.6); doc.setTextColor(...VER); doc.text((n?n+'. ':'')+t.toUpperCase(), M+2, y); doc.setTextColor(...TX); y += 6; };
+  const parrafo = (t, an)=>{ doc.setFont('helvetica','normal'); doc.setFontSize(9.2); doc.setTextColor(...TX); doc.splitTextToSize(_pdfTxt(t), an||CW).forEach(ln=>{ espacio(5); doc.text(ln, M, y); y += 4.6; }); y += 1; };
+  const vinetas = items=>items.forEach(t=>{
+    doc.setFont('helvetica','normal'); doc.setFontSize(9.2); doc.setTextColor(...TX);
+    const ls = doc.splitTextToSize(_pdfTxt(t), CW-7); espacio(5*Math.min(ls.length,2));
+    doc.setFillColor(...TX); doc.circle(M+2.2, y-1.2, .8, 'F');
+    ls.forEach(ln=>{ espacio(5); doc.text(ln, M+6, y); y += 4.5; }); y += .5;
+  });
+  const dato = (k, v, an)=>{
+    doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); const kk = k+': ', kw = doc.getTextWidth(kk);
+    doc.setFont('helvetica','normal'); const ls = doc.splitTextToSize(_pdfTxt(v||'-'), an-kw); espacio(4.8*ls.length);
+    doc.setFont('helvetica','bold'); doc.text(kk, M, y); doc.setFont('helvetica','normal'); ls.forEach(ln=>{ doc.text(ln, M+kw, y); y += 4.6; }); y += .6;
+  };
+  nuevaHoja();
+  doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(...VER); doc.text('Puesto: ', M, y);
+  const pw = doc.getTextWidth('Puesto: '); doc.setFont('helvetica','normal'); doc.setTextColor(20,20,20);
+  doc.text(doc.splitTextToSize(_pdfTxt(p.puesto), CW-pw)[0], M+pw, y);
+  doc.setDrawColor(210,210,210); doc.setLineWidth(.3); doc.line(M, y+2.5, W-M, y+2.5); y += 8;
+  const colOrg = 64, colTxt = CW-colOrg-6, yFinOrg = _extractoOrg(doc, p, M+colTxt+6, y+1, colOrg);
+  const hijos = perfiles.filter(z=>z.depende_de===p.puesto && z.estado==='Activo').map(z=>z.puesto);
+  doc.setFont('helvetica','bold'); doc.setFontSize(9.6); doc.setTextColor(...VER); doc.text('DATOS DEL PUESTO', M, y); y += 5.5;
+  dato('Sector', p.sector, colTxt);
+  dato('Depende de', p.depende_de || 'Nivel máximo de la organización', colTxt);
+  if (p.reporta_a && p.reporta_a!==p.depende_de) dato('Reporta a', p.reporta_a, colTxt);
+  dato('Supervisa a', hijos.length ? hijos.join(', ') : 'No tiene personal a cargo', colTxt);
+  dato('Rol en el SGC', p.rol_sgc || 'A definir', colTxt);
+  dato('Carnet de manipulador', p.carnet_req || 'A definir', colTxt);
+  const occ = ocupantesDe(p.puesto).map(o=>o.nombre);
+  dato('Ocupantes', occ.length ? occ.length+(occ.length===1?' persona':' personas') : 'Vacante', colTxt);
+  y = Math.max(y, yFinOrg) + 3;
+  let n = 1;
+  rotulo('Misión del puesto', n++); parrafo(p.mision || '-');
+  const fun = lineas(p.funciones); if (fun.length){ rotulo('Funciones y responsabilidades', n++); vinetas(fun); }
+  const eq = lineas(p.equipos); if (eq.length){ rotulo('Equipos y herramientas que utiliza', n++); vinetas(eq); }
+  const docs = lineas(p.documentos); if (docs.length){ rotulo('Documentos y registros que maneja', n++); vinetas(docs); }
+  const ind = lineas(p.indicadores); if (ind.length){ rotulo('Indicadores de desempeño', n++); vinetas(ind); }
+  const comp = lineas(p.competencias); if (comp.length){ rotulo('Competencias y requisitos de ingreso', n++); vinetas(comp); }
+  y += 3; espacio(62); rotulo('Validación de competencias', n++);
+  { const x0 = M, top = y-1.5, h = 50;
+    doc.setDrawColor(150,150,150); doc.setLineWidth(.3); doc.rect(x0, top, CW, h);
+    const lbl = (t,x,yy)=>{ doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(t,x,yy); return x+doc.getTextWidth(t)+2; };
+    const linea = (x1,x2,yy)=>{ doc.setDrawColor(160,160,160); doc.setLineWidth(.25); doc.line(x1,yy+.8,x2,yy+.8); };
+    const cb = (x,yy,t)=>{ doc.setDrawColor(...TX); doc.setLineWidth(.35); doc.rect(x,yy-3.2,3.6,3.6); doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.text(t,x+5.2,yy); return x+5.2+doc.getTextWidth(t)+7; };
+    let yy = top+7, xx = lbl('Colaborador:', x0+4, yy); linea(xx, x0+CW*.52, yy);
+    xx = lbl('Competencias validadas:', x0+CW*.56, yy); xx = cb(xx+1, yy, 'SÍ'); cb(xx, yy, 'NO');
+    yy += 9; lbl('Plan de acción (en caso de NO):', x0+4, yy);
+    linea(x0+4+doc.getTextWidth('Plan de acción (en caso de NO):')+2, x0+CW-4, yy); [yy+6.5, yy+13].forEach(l=>linea(x0+4, x0+CW-4, l));
+    yy += 21; xx = lbl('Fecha:', x0+4, yy); linea(xx, x0+CW*.32, yy); xx = lbl('Evaluó (nombre y firma):', x0+CW*.36, yy); linea(xx, x0+CW-4, yy);
+    yy += 7.5; doc.setFont('helvetica','bolditalic'); doc.setFontSize(8.2); doc.setTextColor(...VER); doc.text('Completar en el perfil impreso y archivar en el legajo.', x0+CW/2, yy, {align:'center'});
+    y = top+h+2; }
+  y += 12; espacio(18);
+  const fw = (CW-20)/3;
+  ['Confeccionó (RRHH)','Revisó (Responsable del SGC)','Aprobó (Dirección)'].forEach((t,i)=>{ const fx = M+i*(fw+10); doc.setDrawColor(120,120,120); doc.setLineWidth(.3); doc.line(fx, y, fx+fw, y); doc.setFont('helvetica','normal'); doc.setFontSize(7.6); doc.setTextColor(90,90,90); doc.text(t, fx+fw/2, y+4, {align:'center'}); });
+}
+window.descargarPerfilPDF = id=>{
+  const p = perfiles.find(x=>x.id===id); if (!p) return;
+  const doc = _nuevoDoc(); if (!doc) return;
+  _pdfPerfil(doc, p);
+  _pie(doc, [{desde:1, hasta:doc.internal.getNumberOfPages(), titulo:p.puesto}]);
+  doc.save(`${FORM_PERFIL.codigo}_Perfil_${_slug(p.puesto)}.pdf`);
+  showToast('PDF generado: '+p.puesto);
+};
+window.descargarTodosPDF = ()=>{
+  const act = perfiles.filter(p=>p.estado==='Activo'); if (!act.length) return;
+  const doc = _nuevoDoc(); if (!doc) return;
+  const rangos = [];
+  act.forEach((p,i)=>{ if (i) doc.addPage(); const d = doc.internal.getNumberOfPages(); _pdfPerfil(doc, p); rangos.push({desde:d, hasta:doc.internal.getNumberOfPages(), titulo:p.puesto}); });
+  _pie(doc, rangos);
+  doc.save(`${FORM_PERFIL.codigo}_Perfiles_de_Puesto_La_Mezquita_${hoyIso()}.pdf`);
+};
+document.getElementById('pfPdf').addEventListener('click', ()=>{
+  const id = document.getElementById('pfId').value;
+  if (!id){ showToast('Guardá el perfil antes de generar el PDF.'); return; }
+  descargarPerfilPDF(id);
+});
 
 (async function init(){
   await loadYears();
