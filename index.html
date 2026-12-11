@@ -265,9 +265,9 @@
           <div class="filters">
             <label>Sector</label><select id="filterSectorCarnet"></select>
             <label>Estado</label>
-            <select id="filterEstadoCarnet"><option value="">Todos</option><option>Vigente</option><option>Sin dato</option></select>
+            <select id="filterEstadoCarnet"><option value="">Todos</option><option>Vigente</option><option>Sin dato</option><option>No requerido</option></select>
           </div>
-          <div class="hint">Desde el Decreto 697/2026 (B.O. 03/08/2026) el carnet de manipulador <b>no tiene vencimiento</b> y vale en todo el país; los emitidos antes siguen vigentes aunque tengan una fecha impresa. "Sin dato" = no hay carnet registrado para esa persona.</div>
+          <div class="hint">Desde el Decreto 697/2026 (B.O. 03/08/2026) el carnet de manipulador <b>no tiene vencimiento</b> y vale en todo el país; los emitidos antes siguen vigentes aunque tengan una fecha impresa. "Sin dato" = el puesto lo exige (o lo prefiere) y no hay carnet registrado; "No requerido" = el puesto no lo exige y no hay carnet cargado para esa persona.</div>
         </div>
         <div class="table-wrap">
           <table>
@@ -776,7 +776,7 @@ function estadoInduccion(p){
 }
 function estadoCarnet(p){
   // Sin vencimiento (Decreto 697/2026): si hay carnet registrado, está vigente.
-  if (!isoFecha(p.vto_carnet)) return {key:'Sin dato', label:'Sin dato', cls:'badge-gris'};
+  if (!isoFecha(p.vto_carnet)) return reqCarnet(p)==='No requerido' ? {key:'No requerido', label:'No requerido', cls:'badge-gris'} : {key:'Sin dato', label:'Sin dato', cls:'badge-amarillo'};
   return {key:'Vigente', label:'Vigente', cls:'badge-verde'};
 }
 function reqCarnet(p){ const orden=['Obligatorio','Preferente','A definir','No requerido']; const rs = puestosDe(p).map(pu=>{ const pf = perfilDe(pu); return pf ? (pf.carnet_req||'A definir') : 'A definir'; }); return rs.sort((a,b)=>orden.indexOf(a)-orden.indexOf(b))[0] || 'A definir'; }
@@ -1044,7 +1044,7 @@ window.reactivarPerfil = async function(id){
 
 /* ---------------- CARNETS ---------------- */
 function carnetStats(list){
-  const s = {Vigente:0,'Sin dato':0};
+  const s = {Vigente:0,'Sin dato':0,'No requerido':0};
   list.forEach(p=> s[estadoCarnet(p).key]++);
   return s;
 }
@@ -1054,10 +1054,11 @@ function renderCarnets(){
   document.getElementById('carnetCards').innerHTML = `
     <div class="card"><div class="card-label">Personal activo</div><div class="card-value">${act.length}</div></div>
     <div class="card"><div class="card-label">Vigentes</div><div class="card-value">${s.Vigente}</div><div class="card-sub">${act.length?Math.round(s.Vigente/act.length*100):0}% del personal</div></div>
-    <div class="card ${s['Sin dato']?'aviso':''}"><div class="card-label">Sin dato</div><div class="card-value">${s['Sin dato']}</div><div class="card-sub">falta registrar el carnet</div></div>`;
+    <div class="card ${s['Sin dato']?'aviso':''}"><div class="card-label">Sin dato</div><div class="card-value">${s['Sin dato']}</div><div class="card-sub">el puesto lo pide y falta registrarlo</div></div>
+    <div class="card"><div class="card-label">No requerido</div><div class="card-value">${s['No requerido']}</div><div class="card-sub">el puesto no lo exige</div></div>`;
   const fSec = document.getElementById('filterSectorCarnet').value;
   const fEst = document.getElementById('filterEstadoCarnet').value;
-  const orden = {'Sin dato':0,'Vigente':1};
+  const orden = {'Sin dato':0,'Vigente':1,'No requerido':2};
   const rows = act.filter(p=> (!fSec || sectorDe(p)===fSec) && (!fEst || estadoCarnet(p).key===fEst))
     .sort((a,b)=>{ const ea=estadoCarnet(a), eb=estadoCarnet(b); return (orden[ea.key]-orden[eb.key]) || a.nombre.localeCompare(b.nombre); });
   const tbody = document.getElementById('carnetTableBody'), empty = document.getElementById('carnetEmpty');
@@ -1537,14 +1538,15 @@ function renderResumen(){
     type:'bar',
     data:{ labels: secs.length?secs:['Sin datos'], datasets:[
       {label:'Vigente', data:bySec('Vigente'), backgroundColor:'#2E7D5B'},
-      {label:'Sin dato', data:bySec('Sin dato'), backgroundColor:'#AEB6A8'},
+      {label:'Sin dato', data:bySec('Sin dato'), backgroundColor:'#E0B45A'},
+      {label:'No requerido', data:bySec('No requerido'), backgroundColor:'#D5DBD0'},
     ]},
     options:{responsive:true, maintainAspectRatio:false, indexAxis:'y', scales:{x:{stacked:true, beginAtZero:true, ticks:{precision:0}}, y:{stacked:true, ticks:{font:{size:10.5}}}}, plugins:{legend:{position:'bottom'}}}
   });
   if (chartCarnet) chartCarnet.destroy();
   chartCarnet = new Chart(document.getElementById('chartCarnet'), {
     type:'doughnut',
-    data:{ labels:['Vigente','Sin dato'], datasets:[{data:[cs.Vigente, cs['Sin dato']], backgroundColor:['#2E7D5B','#AEB6A8']}] },
+    data:{ labels:['Vigente','Sin dato','No requerido'], datasets:[{data:[cs.Vigente, cs['Sin dato'], cs['No requerido']], backgroundColor:['#2E7D5B','#E0B45A','#D5DBD0']}] },
     options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'bottom'}}}
   });
 
