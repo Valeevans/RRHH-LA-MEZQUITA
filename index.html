@@ -200,7 +200,7 @@
             <select id="filterInduccion"><option value="">Todas</option><option>Pendiente</option><option>Vencida</option><option>Completa</option><option>No aplica</option></select>
             <input type="text" id="searchPersonal" placeholder="Buscar nombre…" style="width:170px;">
           </div>
-          <button class="btn btn-primary" id="btnAltaPersonal">+ Alta de empleado</button>
+          <div style="display:flex;gap:8px;"><button class="btn btn-ghost" onclick="descargarNominaPDF()" title="Nómina completa con puestos (según el filtro de Estado)">&#128424; PDF de la nómina</button><button class="btn btn-primary" id="btnAltaPersonal">+ Alta de empleado</button></div>
         </div>
         <div class="table-wrap">
           <table>
@@ -1742,19 +1742,20 @@ function _nuevoDoc(){
 }
 const _slug = t=>String(t).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'');
 const _pdfTxt = t=>String(t==null?'':t).replace(/[→]/g,'>').replace(/[≥]/g,'>=').replace(/[≤]/g,'<=').replace(/[—–]/g,'-').replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/[^\x00-\xFF]/g,'');
-function _encabezado(doc){
+function _encabezado(doc, F){
+  F = F || FORM_PERFIL;
   const W = doc.internal.pageSize.getWidth(), M = 14, CW = W-M*2, top = 10, H = 22, cLogo = 46, cCod = 50;
   doc.setDrawColor(60,60,60); doc.setLineWidth(.35); doc.rect(M, top, CW, H);
   doc.line(M+cLogo, top, M+cLogo, top+H); doc.line(M+CW-cCod, top, M+CW-cCod, top+H);
   doc.setFont('times','bold'); doc.setFontSize(13); doc.setTextColor(47,82,51); doc.text('LA MEZQUITA', M+cLogo/2, top+10, {align:'center'});
   doc.setFont('helvetica','normal'); doc.setFontSize(6.5); doc.setTextColor(90,90,90); doc.text('RESTAURANTE & BAR', M+cLogo/2, top+15, {align:'center'});
   const midX = M+cLogo+(CW-cLogo-cCod)/2;
-  doc.setTextColor(20,20,20); doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.text(FORM_PERFIL.titulo, midX, top+9.5, {align:'center'});
+  doc.setTextColor(20,20,20); doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.text(F.titulo, midX, top+9.5, {align:'center'});
   doc.setFont('helvetica','normal'); doc.setFontSize(7.6); doc.setTextColor(90,90,90);
-  doc.text('Anexo I del P-RH-01 · SGC ISO 9001 (versión vigente) / BPM', midX, top+16, {align:'center'});
+  doc.text(F.sub || 'Anexo I del P-RH-01 · SGC ISO 9001 (versión vigente) / BPM', midX, top+16, {align:'center'});
   doc.setFillColor(226,239,218); doc.rect(M+CW-cCod+.2, top+.2, cCod-.4, H/4-.2, 'F');
   doc.setFont('helvetica','bold'); doc.setFontSize(7); doc.setTextColor(47,82,51); doc.text('DOCUMENTO CONTROLADO', M+CW-cCod/2, top+H/8+1.1, {align:'center'});
-  const x0 = M+CW-cCod, filas = [['Código',FORM_PERFIL.codigo],['Revisión',FORM_PERFIL.rev],['Fecha',fmtF(FORM_PERFIL.fecha)]], fh = (H-H/4)/filas.length;
+  const x0 = M+CW-cCod, filas = [['Código',F.codigo],['Revisión',F.rev],['Fecha',fmtF(F.fecha)]], fh = (H-H/4)/filas.length;
   filas.forEach((f,i)=>{
     const yy = top+H/4+i*fh;
     doc.setDrawColor(150,150,150); doc.setLineWidth(.2); doc.line(x0, yy, M+CW, yy);
@@ -1771,7 +1772,8 @@ function _pie(doc, rangos){
       doc.setPage(i);
       doc.setDrawColor(200,200,200); doc.setLineWidth(.3); doc.line(16, H-12, W-16, H-12);
       doc.setFont('helvetica','normal'); doc.setFontSize(7); doc.setTextColor(130,130,130);
-      doc.text(_pdfTxt(`${RAZON}  ·  ${FORM_PERFIL.codigo} Rev. ${FORM_PERFIL.rev}  ·  ${r.titulo}`), 16, H-8);
+      const F = r.form || FORM_PERFIL;
+      doc.text(_pdfTxt(`${RAZON}  ·  ${F.codigo} Rev. ${F.rev}  ·  ${r.titulo}`), 16, H-8);
       doc.text(`Página ${i-r.desde+1} de ${tot}  ·  Impreso desde Tablero RRHH el ${fmtF(hoyIso())}`, W-16, H-8, {align:'right'});
     }
   });
@@ -1881,6 +1883,69 @@ window.descargarTodosPDF = ()=>{
   act.forEach((p,i)=>{ if (i) doc.addPage(); const d = doc.internal.getNumberOfPages(); _pdfPerfil(doc, p); rangos.push({desde:d, hasta:doc.internal.getNumberOfPages(), titulo:p.puesto}); });
   _pie(doc, rangos);
   doc.save(`${FORM_PERFIL.codigo}_Perfiles_de_Puesto_La_Mezquita_${hoyIso()}.pdf`);
+};
+/* ---------------- PDF DE LA NÓMINA ---------------- */
+window.descargarNominaPDF = ()=>{
+  const fEstado = document.getElementById('filterEstadoPersonal').value;
+  const rows = personal.filter(p=>!fEstado || p.estado===fEstado).sort((a,b)=>a.nombre.localeCompare(b.nombre));
+  if (!rows.length){ showToast('No hay personal para imprimir con ese filtro.'); return; }
+  const doc = _nuevoDoc(); if (!doc) return;
+  const F = {codigo:'P-RH-01', rev:'01', fecha:hoyIso(), titulo:'NÓMINA DE PERSONAL', sub:'Registro asociado al P-RH-01 · SGC ISO 9001 (versión vigente) / BPM'};
+  const W = doc.internal.pageSize.getWidth(), Hpg = doc.internal.pageSize.getHeight(), M = 16, CW = W-M*2, VER = [47,82,51], TX = [40,45,40];
+  const conEstado = !fEstado;
+  const cols = conEstado
+    ? [{t:'N°',w:9},{t:'Apellido y nombre',w:46},{t:'Puesto',w:62},{t:'Sector',w:30},{t:'Estado',w:13},{t:'Ingreso',w:18}]
+    : [{t:'N°',w:9},{t:'Apellido y nombre',w:50},{t:'Puesto',w:70},{t:'Sector',w:31},{t:'Ingreso',w:18}];
+  let y = 0;
+  const cab = ()=>{
+    doc.setFillColor(...VER); doc.rect(M, y, CW, 7, 'F');
+    doc.setFont('helvetica','bold'); doc.setFontSize(8.4); doc.setTextColor(255,255,255);
+    let x = M; cols.forEach(c=>{ doc.text(_pdfTxt(c.t), x+1.8, y+4.8); x += c.w; }); y += 7;
+  };
+  const hoja = (conCab)=>{ y = _encabezado(doc, F) + 8; if (conCab) cab(); };
+  hoja(false);
+  doc.setFont('helvetica','bold'); doc.setFontSize(10.5); doc.setTextColor(...VER);
+  doc.text(_pdfTxt(`Nómina ${fEstado ? 'de personal '+fEstado.toLowerCase()+(fEstado==='Activo'?'':'s') : 'completa (activos y bajas)'}: ${rows.length} ${rows.length===1?'persona':'personas'}`), M, y);
+  doc.setFont('helvetica','normal'); doc.setFontSize(8.4); doc.setTextColor(110,110,110);
+  doc.text(_pdfTxt(`Fecha de emisión: ${fmtF(hoyIso())}`), W-M, y, {align:'right'}); y += 5;
+  cab();
+  rows.forEach((p,i)=>{
+    const pu = puestosDe(p);
+    const celdas = [String(i+1), p.nombre, pu.join(' / '), sectorDe(p)];
+    if (conEstado) celdas.push(p.estado||'');
+    celdas.push(fmtF(p.fecha_ingreso)||'-');
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.6);
+    const lineas = celdas.map((c,k)=>doc.splitTextToSize(_pdfTxt(c), cols[k].w-3.6));
+    const h = Math.max(...lineas.map(l=>l.length))*3.9+3;
+    if (y+h > Hpg-18){ doc.addPage(); hoja(true); }
+    if (i%2){ doc.setFillColor(245,247,243); doc.rect(M, y, CW, h, 'F'); }
+    doc.setDrawColor(215,215,215); doc.setLineWidth(.2); doc.line(M, y+h, M+CW, y+h);
+    let x = M; lineas.forEach((ls,k)=>{
+      doc.setFont('helvetica', k===1?'bold':'normal'); doc.setTextColor(...TX);
+      ls.forEach((ln,j)=>doc.text(ln, x+1.8, y+4.6+j*3.9)); x += cols[k].w;
+    });
+    y += h;
+  });
+  // Resumen por puesto (puesto principal)
+  const cuenta = {};
+  rows.forEach(p=>{ cuenta[p.puesto] = (cuenta[p.puesto]||0)+1; });
+  const res = Object.keys(cuenta).sort((a,b)=>cuenta[b]-cuenta[a] || a.localeCompare(b));
+  y += 8; if (y+20 > Hpg-18){ doc.addPage(); hoja(false); }
+  doc.setFillColor(226,239,218); doc.rect(M, y, CW, 6.4, 'F');
+  doc.setFont('helvetica','bold'); doc.setFontSize(9.4); doc.setTextColor(...VER); doc.text('DOTACIÓN POR PUESTO (puesto principal)', M+2, y+4.4); y += 6.4;
+  res.forEach(pu=>{
+    if (y+6 > Hpg-18){ doc.addPage(); hoja(false); }
+    const pf = perfilDe(pu);
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.6); doc.setTextColor(...TX);
+    doc.text(_pdfTxt(pu), M+2, y+4.3); doc.setTextColor(110,110,110); doc.text(_pdfTxt((pf&&pf.sector)||'Sin sector'), M+CW*.62, y+4.3);
+    doc.setFont('helvetica','bold'); doc.setTextColor(...TX); doc.text(String(cuenta[pu]), M+CW-2, y+4.3, {align:'right'});
+    doc.setDrawColor(215,215,215); doc.setLineWidth(.2); doc.line(M, y+6, M+CW, y+6); y += 6;
+  });
+  doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...VER);
+  doc.text('TOTAL', M+2, y+4.6); doc.text(String(rows.length), M+CW-2, y+4.6, {align:'right'}); y += 7;
+  _pie(doc, [{desde:1, hasta:doc.internal.getNumberOfPages(), titulo:'Nómina de personal', form:F}]);
+  doc.save(`Nomina_de_Personal_La_Mezquita_${hoyIso()}.pdf`);
+  showToast('PDF de la nómina generado');
 };
 document.getElementById('pfPdf').addEventListener('click', ()=>{
   const id = document.getElementById('pfId').value;
