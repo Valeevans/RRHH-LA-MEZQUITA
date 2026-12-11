@@ -348,7 +348,7 @@
         <div class="form-group"><label>Apellido y nombre</label><input type="text" id="pNombre"></div>
         <div class="form-group"><label>Puesto</label><select id="pPuesto"></select></div>
       </div>
-      <div class="form-row full"><div class="form-group"><label>Puesto adicional (si cubre otro puesto además del principal)</label><select id="pPuestoAdic"></select></div></div>
+      <div class="form-row full"><div class="form-group"><label>Puestos adicionales (marcá todos los que cubre además del principal)</label><div id="pPuestoAdic" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;max-height:170px;overflow:auto;border:1px solid var(--gris-200);border-radius:8px;padding:8px 10px;font-size:12.5px;"></div></div></div>
       <div class="form-row">
         <div class="form-group"><label>Fecha de ingreso</label><input type="date" id="pFechaIngreso"></div>
         <div class="form-group"><label>Plazo de evaluación de inducción</label>
@@ -836,6 +836,11 @@ function renderNomina(){
 ['filterSectorPersonal','filterEstadoPersonal','filterInduccion'].forEach(id=>document.getElementById(id).addEventListener('change', renderNomina));
 document.getElementById('searchPersonal').addEventListener('input', renderNomina);
 
+function renderPuestosAdic(actual){
+  const sel = String(actual||'').split(';').map(s=>s.trim()).filter(Boolean);
+  const act = perfiles.filter(p=>p.estado==='Activo' || sel.includes(p.puesto));
+  document.getElementById('pPuestoAdic').innerHTML = act.map(p=>`<label style="display:flex;gap:6px;align-items:flex-start;text-transform:none;font-weight:400;margin:0;"><input type="checkbox" class="adic-chk" value="${esc(p.puesto)}" ${sel.includes(p.puesto)?'checked':''} style="width:auto;margin-top:2px;"> ${esc(p.puesto)}</label>`).join('');
+}
 function renderPuestoOptions(sel, actual){
   const act = perfiles.filter(p=>p.estado==='Activo' || p.puesto===actual);
   sel.innerHTML = act.map(p=>`<option value="${esc(p.puesto)}">${esc(p.puesto)}</option>`).join('');
@@ -844,7 +849,7 @@ document.getElementById('btnAltaPersonal').addEventListener('click', ()=>{
   document.getElementById('personalModalTitle').textContent='Alta de empleado';
   ['pId','pNombre','pVtoCarnet','pObsCarnet'].forEach(id=>document.getElementById(id).value='');
   renderPuestoOptions(document.getElementById('pPuesto'));
-  renderPuestoOptions(document.getElementById('pPuestoAdic')); document.getElementById('pPuestoAdic').insertAdjacentHTML('afterbegin','<option value="">— Ninguno —</option>'); document.getElementById('pPuestoAdic').value='';
+  renderPuestosAdic('');
   document.getElementById('pFechaIngreso').value = hoyIso();
   document.getElementById('pPlazo').value='90';
   document.getElementById('personalOverlay').classList.add('open');
@@ -856,7 +861,7 @@ window.editPersonal = function(id){
   document.getElementById('pNombre').value=p.nombre;
   renderPuestoOptions(document.getElementById('pPuesto'), p.puesto);
   document.getElementById('pPuesto').value=p.puesto;
-  renderPuestoOptions(document.getElementById('pPuestoAdic'), p.puesto_adicional); document.getElementById('pPuestoAdic').insertAdjacentHTML('afterbegin','<option value="">— Ninguno —</option>'); document.getElementById('pPuestoAdic').value=p.puesto_adicional||'';
+  renderPuestosAdic(p.puesto_adicional);
   document.getElementById('pFechaIngreso').value=isoFecha(p.fecha_ingreso);
   document.getElementById('pPlazo').value=String(p.plazo_induccion_dias||90);
   document.getElementById('pVtoCarnet').value=isoFecha(p.vto_carnet);
@@ -869,7 +874,7 @@ document.getElementById('pGuardar').addEventListener('click', async ()=>{
   if (!nombre){ alert('Completá el nombre.'); return; }
   const fechaIngreso = document.getElementById('pFechaIngreso').value;
   const plazo = document.getElementById('pPlazo').value;
-  const data = { nombre, puesto:document.getElementById('pPuesto').value, puesto_adicional:(document.getElementById('pPuestoAdic').value===document.getElementById('pPuesto').value?'':document.getElementById('pPuestoAdic').value), fecha_ingreso:fechaIngreso, plazo_induccion_dias:plazo,
+  const data = { nombre, puesto:document.getElementById('pPuesto').value, puesto_adicional:[...document.querySelectorAll('.adic-chk:checked')].map(c=>c.value).filter(v=>v!==document.getElementById('pPuesto').value).join('; '), fecha_ingreso:fechaIngreso, plazo_induccion_dias:plazo,
     vto_carnet:document.getElementById('pVtoCarnet').value, obs_carnet:document.getElementById('pObsCarnet').value };
   if (id){
     const p = personal.find(x=>x.id===id);
@@ -1006,7 +1011,7 @@ document.getElementById('pfGuardar').addEventListener('click', async ()=>{
   if (id){
     const p = perfiles.find(x=>x.id===id);
     if (p.puesto !== data.puesto){
-      personal.forEach(x=>{ if (x.puesto===p.puesto) x.puesto=data.puesto; if (x.puesto_adicional===p.puesto) x.puesto_adicional=data.puesto; });
+      personal.forEach(x=>{ if (x.puesto===p.puesto) x.puesto=data.puesto; if (x.puesto_adicional) x.puesto_adicional = String(x.puesto_adicional).split(';').map(s=>s.trim()).map(s=>s===p.puesto?data.puesto:s).join('; '); });
       perfiles.forEach(z=>{ if (z.depende_de===p.puesto) z.depende_de=data.puesto; });
       await writeSheet('PERSONAL', H_PERSONAL, personal);
     }
